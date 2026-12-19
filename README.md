@@ -2,7 +2,7 @@
 <h1 align="center">Loose Ends</h1>
 <p align="center"><b>It remembers what you started.</b></p>
 
-> **Status: in development.** There's no download yet. You can build it yourself with the steps below.
+> **Status: in development.** There's no ready-made download yet. You can build it yourself with the steps below.
 
 I've got ADHD, so I tend to forget stuff. A project gets sidelined before it's finished. Or I'm working on an app, it needs a website, and I need something to tell me.
 
@@ -22,7 +22,20 @@ Loose Ends is a Mac panel that lives on the right edge of one display.
 3. **It shows everything when you ask.** Bird's eye has every project as its own icon, with a count of what's left.
 4. **It gets you going.** Tick one loose end, or several that belong together, and start a coding session on them. It opens Claude Code, Codex or a command of your own, in the right folder, with the goal already written.
 
-You can add your own reminders, snooze a project for a week, or park it. It never edits your notes.
+You can add your own reminders, snooze a project for a week, or park it. The panel never edits your notes.
+
+## Straight into the terminal
+
+This is my favourite part. Tick the loose ends that go together, press **Start session**, and you're vibe coding: your terminal opens in the right folder, with a `/goal` already written from your own notes.
+
+<p align="center"><img src="docs/session.webp" width="760" alt="A terminal beside the Loose Ends panel. Claude Code reports that the tide chart is fixed and tested, asks what price the store page should launch at, and says Goal achieved. The panel lists three loose ends."></p>
+<p align="center"><i>A real Claude Code session on an invented project, captured on 19 December 2026. It took 31 seconds.</i></p>
+
+The goal asks for proof that each thing is done. Anything that's your decision is marked **[needs me]**, so the session asks you and leaves it alone. At the end it takes the finished ones out of the notes, and they drop off the panel.
+
+It opens iTerm2 if you have it, or Terminal. Your coding tool needs its own account, and its own permission settings still apply.
+
+## Bird's eye
 
 | Bird's eye says | Meaning |
 |---|---|
@@ -84,6 +97,6 @@ To fix a name, website or icon it got wrong, add `~/Library/Application Support/
 
 Each key is a folder name. Logos are paths inside the project, and symbols are SF Symbols names.
 
-It's written in Objective-C, with one Swift file for Apple's model. On my M4 Max it uses under 1% of one core while it waits. `demo/record.sh` and `demo/edit.py` make the film on the website, with the same invented projects.
+It's written in Objective-C, with one Swift file for Apple's model. On my M4 Max it uses under 1% of one core while it waits. The film on the website comes from `demo/`, with the same invented projects: `record.sh` records it, `voice.py` speaks the narration with a voice that runs on the Mac, and `edit.py` cuts it. `music.py` works out every note, so there's no music to license.
 
 Made by Ian Trimble at [Remnant Security](https://remnantsecurity.com). [MIT licence](LICENSE).

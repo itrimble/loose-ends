@@ -32,6 +32,10 @@ int main(void) { @autoreleasepool {
     Check([LENotesParser itemsInMarkdown:@"## Next\n- User login crashes on iPad\n"].firstObject.kind == LEItemOpen, @"a task about users is not waiting on you");
     Check([LENotesParser wording:@"Add the sign-in page so a user can save places" staysWithin:@"Add the sign-in page so that a user can save places and find them again later"], @"wording about a user of the app is fine");
     Check([LENotesParser itemsInMarkdown:@"## Next\n- same cache for both samples\n"].firstObject.kind == LEItemOpen, @"a name only counts as a whole word with its capital");
+    LEItem *handed = [LENotesParser itemsInMarkdown:@"## Next\n1. [needs me] Pick a price\n"].firstObject;
+    Check([handed.text isEqual:@"Pick a price"] && handed.kind == LEItemWaitingOnYou, @"a session's [needs me] mark is read, not shown");
+    LEItem *held = [LENotesParser itemsInMarkdown:@"## Next\n- [ ] **[waiting on something]** Ship it\n"].firstObject;
+    Check([held.text isEqual:@"Ship it"] && held.kind == LEItemWaiting, @"so is its [waiting on something] mark");
     [LENotesParser setNames:@[@"Will"]];
     Check([LENotesParser itemsInMarkdown:@"## Next\n- Will need a new icon\n"].firstObject.kind == LEItemOpen, @"a name that is also a word does not count on its own");
     Check([LENotesParser itemsInMarkdown:@"## Next\n- Price: Will to decide\n"].firstObject.kind == LEItemWaitingOnYou, @"it counts when something is asked of them");
