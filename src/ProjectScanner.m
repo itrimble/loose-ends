@@ -19,10 +19,27 @@ static NSString *Trim(NSString *s) { return [s stringByTrimmingCharactersInSet:N
     return self;
 }
 
-static NSString *Git(NSString *path, NSArray *arguments) {
+/// Reads an ordinary file of a sensible size, and nothing else: no pipes, no links, nothing outside the folder it should be in.
+static NSString *Read(NSString *path, NSString *inside, unsigned long long most) {
+    NSDictionary *about = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (![about.fileType isEqual:NSFileTypeRegular] || about.fileSize > most) return nil;
+    NSString *home = [inside.stringByResolvingSymlinksInPath stringByAppendingString:@"/"];
+    if (![path.stringByResolvingSymlinksInPath hasPrefix:home]) return nil;
+    return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+}
+
+static NSString *RunGit(NSString *path, NSArray *arguments, NSArray<NSString *> *blank) {
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/git"];
-    task.arguments = [@[@"--no-optional-locks", @"-c", @"core.fsmonitor=false", @"-C", path] arrayByAddingObjectsFromArray:arguments];
+    task.arguments = [@[@"--no-optional-locks", @"-c", @"core.fsmonitor=false", @"-c", @"log.showSignature=false", @"-C", path] arrayByAddingObjectsFromArray:arguments];
+    NSMutableDictionary *env = NSProcessInfo.processInfo.environment.mutableCopy;
+    env[@"GIT_NO_LAZY_FETCH"] = @"1"; env[@"GIT_ALLOW_PROTOCOL"] = @""; env[@"GIT_TERMINAL_PROMPT"] = @"0"; // never go to a network
+    env[@"GIT_CONFIG_COUNT"] = @(blank.count).stringValue;
+    [blank enumerateObjectsUsingBlock:^(NSString *key, NSUInteger i, BOOL *stop) {
+        env[[NSString stringWithFormat:@"GIT_CONFIG_KEY_%lu", i]] = key;
+        env[[NSString stringWithFormat:@"GIT_CONFIG_VALUE_%lu", i]] = @"";
+    }];
+    task.environment = env;
     NSPipe *pipe = [NSPipe pipe];
     task.standardOutput = pipe;
     task.standardError = NSFileHandle.fileHandleWithNullDevice;
@@ -36,9 +53,19 @@ static NSString *Git(NSString *path, NSArray *arguments) {
     return task.terminationStatus ? nil : [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
+/// A repository's own settings can name programs for Git to run, and you may not have written them. Filters are the ones that looking at
+/// changes would use, so the repository's filters are switched off by name. Your own settings, outside the repository, still count.
+static NSArray<NSString *> *FiltersNamedBy(NSString *path) {
+    NSMutableOrderedSet *keys = [NSMutableOrderedSet orderedSet];
+    for (NSString *scope in @[@"--local", @"--worktree"])
+        for (NSString *key in [RunGit(path, @[@"config", scope, @"--includes", @"--name-only", @"-z", @"--list"], @[]) componentsSeparatedByString:@"\0"])
+            if ([key hasPrefix:@"filter."]) [keys addObject:key];
+    return keys.array;
+}
+
 /// An optional PROJECTS.md gives names, tiers, and the folders that should stay out of the way.
 - (void)readIndexInto:(NSMutableDictionary *)listed skip:(NSMutableSet *)skip {
-    NSString *index = [NSString stringWithContentsOfFile:[_root stringByAppendingPathComponent:@"PROJECTS.md"] encoding:NSUTF8StringEncoding error:nil];
+    NSString *index = Read([_root stringByAppendingPathComponent:@"PROJECTS.md"], _root, 2000000);
     NSString *section = @"";
     for (NSString *line in [index componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"## "]) { section = [line substringFromIndex:3].lowercaseString; continue; }
@@ -69,7 +96,8 @@ static BOOL IsNoise(NSString *file) {
 
 - (NSDate *)readRepository:(NSString *)path into:(LEProject *)p newest:(NSDate *)newest {
     NSString *branch = nil;
-    NSString *status = Git(path, @[@"status", @"--porcelain=v1", @"-b"]);
+    NSArray *blank = FiltersNamedBy(path);
+    NSString *status = RunGit(path, @[@"status", @"--porcelain=v1", @"-b", @"--ignore-submodules=all"], blank); // a submodule has settings of its own
     NSInteger checked = 0;
     for (NSString *line in [status componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"## "]) {
@@ -85,7 +113,7 @@ static BOOL IsNoise(NSString *file) {
             if (checked++ < 100) [self touch:p date:[self modified:[path stringByAppendingPathComponent:file]]];
         }
     }
-    NSArray *log = [Git(path, @[@"log", @"-1", @"--format=%ct%x1f%s"]) componentsSeparatedByString:@"\x1f"];
+    NSArray *log = [RunGit(path, @[@"log", @"-1", @"--no-show-signature", @"--format=%ct%x1f%s"], blank) componentsSeparatedByString:@"\x1f"];
     NSDate *date = log.count == 2 ? [NSDate dateWithTimeIntervalSince1970:[log[0] doubleValue]] : nil;
     [self touch:p date:date];
     if (!p.branch || (date && (!newest || [date compare:newest] == NSOrderedDescending))) {
@@ -109,10 +137,8 @@ static BOOL IsNoise(NSString *file) {
         for (NSString *file in files) {
             if (![kind containsObject:file.lowercaseString]) continue;
             NSString *path = [p.path stringByAppendingPathComponent:file];
-            NSDictionary *about = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
-            if (![about.fileType isEqual:NSFileTypeRegular] || about.fileSize > 2000000) continue;
-            NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-            NSDate *date = about.fileModificationDate;
+            NSString *text = Read(path, p.path, 2000000);
+            NSDate *date = [self modified:path];
             if (!text || !date || [LENotesParser isStarterNote:text] || (bestDate && [date compare:bestDate] != NSOrderedDescending)) continue;
             best = text; bestPath = path; bestDate = date;
         }
@@ -126,9 +152,10 @@ static BOOL IsNoise(NSString *file) {
 
 /// A website repository says where it is published in a file called CNAME.
 - (NSString *)siteIn:(NSString *)path {
-    for (NSString *place in @[[path stringByAppendingString:@"-site/CNAME"], [path stringByAppendingPathComponent:@"CNAME"], [path stringByAppendingPathComponent:@"docs/CNAME"],
-                              [path stringByAppendingPathComponent:@"site/CNAME"], [path stringByAppendingPathComponent:@"website/CNAME"], [path stringByAppendingPathComponent:@"public/CNAME"]]) {
-        NSString *host = Trim([[NSString stringWithContentsOfFile:place encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByString:@"\n"].firstObject ?: @"").lowercaseString;
+    NSString *beside = [path stringByAppendingString:@"-site"];
+    for (NSArray<NSString *> *place in @[@[beside, @"CNAME"], @[path, @"CNAME"], @[path, @"docs/CNAME"], @[path, @"site/CNAME"], @[path, @"website/CNAME"], @[path, @"public/CNAME"]]) {
+        NSString *text = Read([place[0] stringByAppendingPathComponent:place[1]], place[0], 1000);
+        NSString *host = Trim([text componentsSeparatedByString:@"\n"].firstObject ?: @"").lowercaseString;
         if ([host rangeOfString:@"^[a-z0-9-]+(\\.[a-z0-9-]+)+$" options:NSRegularExpressionSearch].length) return host;
     }
     return nil;
@@ -145,8 +172,9 @@ static BOOL IsNoise(NSString *file) {
         NSString *best = nil; unsigned long long size = 0;
         for (NSString *file in [fm contentsOfDirectoryAtPath:url.path error:nil]) {
             NSString *full = [url.path stringByAppendingPathComponent:file];
-            unsigned long long bytes = [fm attributesOfItemAtPath:full error:nil].fileSize;
-            if ([file.pathExtension.lowercaseString isEqual:@"png"] && bytes > size) { best = full; size = bytes; }
+            NSDictionary *about = [fm attributesOfItemAtPath:full error:nil];
+            unsigned long long bytes = about.fileSize;
+            if ([file.pathExtension.lowercaseString isEqual:@"png"] && [about.fileType isEqual:NSFileTypeRegular] && bytes < 20000000 && bytes > size) { best = full; size = bytes; }
         }
         if (best) return best;
     }
@@ -155,7 +183,7 @@ static BOOL IsNoise(NSString *file) {
 
 /// Reading .git/config directly saves one git process per project.
 - (NSString *)remoteOf:(NSString *)path {
-    NSString *config = [NSString stringWithContentsOfFile:[path stringByAppendingPathComponent:@".git/config"] encoding:NSUTF8StringEncoding error:nil];
+    NSString *config = Read([path stringByAppendingPathComponent:@".git/config"], path, 1000000);
     NSRange origin = [config rangeOfString:@"[remote \"origin\"]"];
     if (!origin.length) return nil;
     for (NSString *line in [[config substringFromIndex:origin.location] componentsSeparatedByString:@"\n"]) {
@@ -183,6 +211,9 @@ static BOOL IsNoise(NSString *file) {
         if ([[fm attributesOfItemAtPath:path error:nil].fileType isEqual:NSFileTypeSymbolicLink]) continue;
         BOOL isDir = NO, gitIsDir = NO;
         if (![fm fileExistsAtPath:path isDirectory:&isDir] || !isDir) continue;
+        NSNumber *package = nil; // an app is a folder too, and opening it would start it
+        [[NSURL fileURLWithPath:path] getResourceValue:&package forKey:NSURLIsPackageKey error:nil];
+        if (package.boolValue) continue;
         BOOL hasGit = [fm fileExistsAtPath:[path stringByAppendingPathComponent:@".git"] isDirectory:&gitIsDir];
         if (hasGit && !gitIsDir) continue; // a worktree belongs to its parent project
         LEProject *p = [LEProject new];

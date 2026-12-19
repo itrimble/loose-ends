@@ -16,7 +16,7 @@ export LE_PROJECTS="$work/demo/projects" LE_STATE_DIR="$work/demo/state"
 run=("$app/Contents/MacOS/LooseEnds" -names Sam -mentionSites YES)
 case "${1:-}" in
   clicks)
-    printf '#!/bin/bash\n{ pwd; printf "%%s\\n" "$@"; } > "$LE_STATE_DIR/agent-got.part"; mv "$LE_STATE_DIR/agent-got.part" "$LE_STATE_DIR/agent-got"\n' > "$work/agent"
+    printf '#!/bin/bash\n{ pwd; printf "%%s\\n" "$@"; } > "$LE_STATE_DIR/agent-got.part"; mv "$LE_STATE_DIR/agent-got.part" "$LE_STATE_DIR/agent-got"\nkill -HUP $PPID # closes the terminal session this test opened\n' > "$work/agent"
     # The session opens in a terminal, which does not inherit this folder, so write it into the stand-in.
     sed -i '' "s|\$LE_STATE_DIR|$LE_STATE_DIR|g" "$work/agent"; chmod 700 "$work/agent"
     clang -fobjc-arc -dynamiclib -framework AppKit tests/InputTests.m -o "$work/input.dylib"

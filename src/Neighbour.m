@@ -23,7 +23,7 @@ static const CGFloat Strip = 48; // how much of the neighbour's right edge is lo
     if (other) { _measured = _hasColour = NO; _radius = LEUsualCorner; _topNotch = _bottomNotch = nil; _looked = nil; }
     _window = window; _frame = frame; _contact = contact;
     // Look again now and then, because an app can change its colours without moving.
-    if (window && !_looking && CGPreflightScreenCaptureAccess() && (!_looked || moved || (wantsColour && _looked.timeIntervalSinceNow < -8))) [self measure:window frame:frame scale:screen.backingScaleFactor];
+    if (window && !_looking && CGPreflightScreenCaptureAccess() && (!_looked || moved || (wantsColour && _looked.timeIntervalSinceNow < -4))) [self measure:window frame:frame scale:screen.backingScaleFactor];
     return changed;
 }
 

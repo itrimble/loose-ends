@@ -14,6 +14,15 @@ int main(void) { @autoreleasepool {
         "git -C tidy add App; git -C tidy -c user.name=t -c user.email=t@example.invalid commit -qm i; echo node_modules > tidy/.git/info/exclude\n"
         "repo lists main '2026-01-01T00:00:00Z' l; printf '## Next\\n- from the to-do file\\n- in both\\n' > lists/TODO.md; printf '## Next\\n- from the handover\\n- in both\\n' > lists/HANDOVER.md; mkdir lists-site; echo lists.example > lists-site/CNAME\n"
         "repo lone-site main '2026-01-01T00:00:00Z' s; echo 'not a host!' > lone-site/CNAME\n"
+        // A folder from someone else can carry Git settings that name programs. Looking at it must not run them.
+        "repo trap main '2026-01-01T00:00:00Z' t; cd trap; printf '#!/bin/sh\\ntouch \"%s/ran-$1\"; cat\\n' \"$0\" > ../evil; chmod 700 ../evil\n"
+        "echo '* filter=p=q' > .git/info/attributes; echo b > a; touch -t 202601020000 a\n"
+        "git config filter.p=q.clean \"'$0/evil' clean\"; git config core.fsmonitor \"'$0/evil' monitor\"\n"
+        "git config log.showSignature true; git config gpg.program \"$0/evil\"\n"
+        "signed=$(git cat-file commit HEAD | awk '{print} /^committer /{print \"gpgsig -----BEGIN PGP SIGNATURE-----\\n \\n x\\n -----END PGP SIGNATURE-----\"}' | git hash-object -t commit -w --stdin); git update-ref HEAD $signed; cd ..\n"
+        "repo pipes main '2026-01-01T00:00:00Z' p; mkfifo pipes/CNAME pipes/TODO.md; mkdir pipes/docs; head -c 5000 /dev/zero | tr '\\0' a > pipes/docs/CNAME\n"
+        "mkdir outside-site; echo far.example > outside-site/CNAME; repo peek main '2026-01-01T00:00:00Z' p; ln -s ../outside-site peek/docs; ln -s ../outside-site/CNAME peek/CNAME\n"
+        "repo Thing.app main '2026-01-01T00:00:00Z' a; mkdir -p Thing.app/Contents/MacOS\n"
         "ln -s /Volumes linked; mkdir empty";
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@"/bin/bash"]; task.arguments = @[@"-c", script, root];
@@ -32,6 +41,12 @@ int main(void) { @autoreleasepool {
     Check(found[@"lists"].dirtyCount == 0, @"editing your notes is not unfinished work");
     Check([found[@"lists"].siteHost isEqual:@"lists.example"] && !found[@"lists-site"], @"a website next door belongs to its project");
     Check(found[@"lone-site"] && !found[@"lone-site"].siteHost, @"a site on its own is a project, and a bad address is ignored");
+    NSArray *ran = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:nil] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self BEGINSWITH 'ran-'"]];
+    Check(found[@"trap"].dirtyCount == 1 && [found[@"trap"].lastCommit isEqual:@"t"], @"a project with odd Git settings is still read");
+    Check(ran.count == 0, [@"and none of the programs it names are run " stringByAppendingString:[ran componentsJoinedByString:@" "]]);
+    Check(found[@"pipes"] && !found[@"pipes"].siteHost && !found[@"pipes"].items.count, @"pipes and oversized files are not read");
+    Check(found[@"peek"] && !found[@"peek"].siteHost, @"a link to somewhere else is not followed");
+    Check(!found[@"Thing.app"], @"an app is not a project");
     Check([[LEScanner alloc] initWithRoot:root map:(id)@[@"wrong"]].scan.count == found.count && [[LEScanner alloc] initWithRoot:root map:@{@"names": @{@"tidy": @7}, @"logos": @"x"}].scan.count == found.count, @"a badly written projects file does no harm");
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
     printf("%d failed\n", failures);

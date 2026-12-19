@@ -234,6 +234,8 @@ static NSString *SessionNote(LEItem *item, LEProject *p) {
 #pragma mark Project
 
 static void Open(NSString *path) { [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path]]; }
+/// Shows the folder in Finder. It is never "opened", because opening a folder that is really an app would start it.
+static void Show(NSString *folder) { [NSWorkspace.sharedWorkspace selectFile:nil inFileViewerRootedAtPath:folder]; }
 static void OpenTerminal(NSString *path) {
     NSURL *app = LESession.terminal;
     if (app) [NSWorkspace.sharedWorkspace openURLs:@[[NSURL fileURLWithPath:path]] withApplicationAtURL:app configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:nil];
@@ -250,7 +252,7 @@ static void OpenTerminal(NSString *path) {
     LEIconView *icon = [[LEIconView alloc] initWithProject:p state:state size:56 badge:-1];
     [views addObject:LERow(@[icon, LEColumn(@[LELabel(p.name, 24, NSFontWeightBold, LEInk(), w - 68, 2), LERow(@[Dot(state), Small(where, w - 92, 2)], 4)], 2)], 12)];
 
-    NSMutableArray *tools = [NSMutableArray arrayWithObject:LEButton(@"Folder", ^{ Open(p.path); })];
+    NSMutableArray *tools = [NSMutableArray arrayWithObject:LEButton(@"Folder", ^{ Show(p.path); })];
     if (p.notesPath) [tools addObject:LEButton(@"Notes", ^{ Open(p.notesPath); })];
     [tools addObject:LEButton(@"Terminal", ^{ OpenTerminal(p.path); })];
     BOOL snoozed = [Store() isSnoozed:p], parked = [Store() isParked:p];
