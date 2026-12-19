@@ -177,7 +177,7 @@ static NSTextField *FieldIn(NSView *view) {
     BOOL first = !LESettings.root;
     _tabs.hidden = first;
     if (first) _subtitle.stringValue = @"It remembers what you started.";
-    else if (!_scanned) { _subtitle.stringValue = @"Reading your projects…"; return; }
+    else if (!_scanned) { _subtitle.stringValue = @"Reading your projects…"; [self pickedChanged]; return; }
     // The page can be rebuilt while you type, for example when the colours change. Your words and your place stay.
     NSTextField *field = FieldIn(_column);
     NSText *editor = field.currentEditor;
@@ -220,7 +220,8 @@ static NSTextField *FieldIn(NSView *view) {
     NSData *map = [NSData dataWithContentsOfURL:[LEStore.shared.folder URLByAppendingPathComponent:@"projects.json"]]; // optional: nicer names, logos and sites
     _scanner = [[LEScanner alloc] initWithRoot:root map:(map ? [NSJSONSerialization JSONObjectWithData:map options:0 error:nil] : nil) ?: @{}];
     LEScanner *scanner = _scanner;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    // You are waiting for the first read. Later ones happen behind a page you already have.
+    dispatch_async(dispatch_get_global_queue(_scanned ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<LEProject *> *projects = [scanner scan];
         for (LEProject *p in projects) LELogo(p.logoPath); // read the pictures here, so opening a page never waits
         dispatch_async(dispatch_get_main_queue(), ^{

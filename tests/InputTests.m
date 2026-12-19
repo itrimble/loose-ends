@@ -22,6 +22,7 @@ static BOOL Saved(NSString *text) {
     return [[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] containsString:text];
 }
 static int failures = 0, between = 0;
+static BOOL sawReading = NO, barWhileReading = NO;
 static NSRect full, goal;
 static NSString *Focus(void) { // lengths only: if you were typing at the time, your words stay out of the log
     NSText *e = ((NSTextField *)Field()).currentEditor;
@@ -46,7 +47,11 @@ __attribute__((constructor)) static void Start(void) {
     if (!NSProcessInfo.processInfo.environment[@"LE_AGENT"]) { puts("Set LE_AGENT to a stand-in, so no real session starts."); _exit(2); }
     NSString *typed = @"Typed by key events";
     NSArray *steps = @[
-        @[@"Today loads", ^{}, ^BOOL{ return Button(@"Not today") != nil; }],
+        @[@"Today loads", ^{}, ^BOOL{
+            if (Shows(@"Reading your projects")) { sawReading = YES; if (Labelled(@"Start session on the ticked", 0)) barWhileReading = YES; }
+            return Button(@"Not today") != nil;
+        }],
+        @[@"no start bar while it was still reading", ^{}, ^BOOL{ return sawReading && !barWhileReading; }],
         @[@"click Not today: saved", ^{ Click(Button(@"Not today"), .5, .5); }, ^BOOL{ return Saved(@"snoozeUntil"); }],
         @[@"click Remind me: saved", ^{ Click(Button(@"Remind me"), .5, .5); }, ^BOOL{ return Saved(@"Make a website"); }],
         @[@"click the Bird's eye tab: icons show", ^{ Click(Kind(@"NSSegmentedControl"), .75, .5); }, ^BOOL{ return Kind(@"LETile") != nil; }],
