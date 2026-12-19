@@ -25,5 +25,8 @@ NSDictionary *_Nullable LENeighbourIn(NSArray<NSDictionary *> *windows, NSRect p
 NSRect LEFrameOf(NSDictionary *window, CGFloat top);
 
 /// A corner's radius from its see-through pixels (RGBA, top right corner, first row at the top). 0 when it is square.
-CGFloat LECornerRadius(const uint8_t *rgba, size_t side, size_t width, size_t bytesPerRow);
+/// `solid` is how opaque the window's middle is, from LESolid. Returns -1 when the corner never reaches it.
+CGFloat LECornerRadius(const uint8_t *rgba, size_t side, size_t width, size_t bytesPerRow, uint8_t solid);
+/// How opaque the window is between its corners, or 0 when the capture is blank or misplaced and must not be used.
+uint8_t LESolid(const uint8_t *rgba, size_t width, size_t height, size_t side, size_t bytesPerRow);
 NS_ASSUME_NONNULL_END

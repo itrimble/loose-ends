@@ -20,6 +20,9 @@ int main(void) { @autoreleasepool {
         "git config filter.p=q.clean \"'$0/evil' clean\"; git config core.fsmonitor \"'$0/evil' monitor\"\n"
         "git config log.showSignature true; git config gpg.program \"$0/evil\"\n"
         "signed=$(git cat-file commit HEAD | awk '{print} /^committer /{print \"gpgsig -----BEGIN PGP SIGNATURE-----\\n \\n x\\n -----END PGP SIGNATURE-----\"}' | git hash-object -t commit -w --stdin); git update-ref HEAD $signed; cd ..\n"
+        // Names that are not plain text must not slip past the check.
+        "for odd in '\\377' '\\314\\201x'; do n=odd$((++i)); repo $n main '2026-01-01T00:00:00Z' $n; printf \"* filter=$odd\\n\" > $n/.git/info/attributes\n"
+        "printf \"[filter \\\"$odd\\\"]\\n\\tclean = '%s/evil' $n\\n\" \"$0\" >> $n/.git/config; echo b > $n/a; touch -t 202601020000 $n/a; done\n"
         "repo pipes main '2026-01-01T00:00:00Z' p; mkfifo pipes/CNAME pipes/TODO.md; mkdir pipes/docs; head -c 5000 /dev/zero | tr '\\0' a > pipes/docs/CNAME\n"
         "mkdir outside-site; echo far.example > outside-site/CNAME; repo peek main '2026-01-01T00:00:00Z' p; ln -s ../outside-site peek/docs; ln -s ../outside-site/CNAME peek/CNAME\n"
         "repo Thing.app main '2026-01-01T00:00:00Z' a; mkdir -p Thing.app/Contents/MacOS\n"
@@ -43,6 +46,7 @@ int main(void) { @autoreleasepool {
     Check(found[@"lone-site"] && !found[@"lone-site"].siteHost, @"a site on its own is a project, and a bad address is ignored");
     NSArray *ran = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:nil] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self BEGINSWITH 'ran-'"]];
     Check(found[@"trap"].dirtyCount == 1 && [found[@"trap"].lastCommit isEqual:@"t"], @"a project with odd Git settings is still read");
+    Check([found[@"odd1"].lastCommit isEqual:@"odd1"] && [found[@"odd2"].lastCommit isEqual:@"odd2"], @"projects with unreadable filter names still show up");
     Check(ran.count == 0, [@"and none of the programs it names are run " stringByAppendingString:[ran componentsJoinedByString:@" "]]);
     Check(found[@"pipes"] && !found[@"pipes"].siteHost && !found[@"pipes"].items.count, @"pipes and oversized files are not read");
     Check(found[@"peek"] && !found[@"peek"].siteHost, @"a link to somewhere else is not followed");

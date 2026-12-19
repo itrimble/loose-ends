@@ -8,15 +8,22 @@ static NSDictionary *Window(int pid, int layer, double alpha, CGRect r) {
     return @{(id)kCGWindowOwnerPID: @(pid), (id)kCGWindowLayer: @(layer), (id)kCGWindowAlpha: @(alpha), (id)kCGWindowBounds: CFBridgingRelease(CGRectCreateDictionaryRepresentation(r))};
 }
 /// Draws a window's top right corner the way a capture would return it.
-static CGFloat Measured(CGFloat radius) {
+static CGFloat Corner(CGFloat radius, CGFloat alpha) {
     enum { Side = 80 };
     uint8_t px[Side * Side * 4] = {0};
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef c = CGBitmapContextCreate(px, Side, Side, 8, Side * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGPathRef path = CGPathCreateWithRoundedRect(CGRectMake(-200, -200, 200 + Side, 200 + Side), radius, radius, NULL);
-    CGContextSetRGBFillColor(c, 1, 1, 1, 1); CGContextAddPath(c, path); CGContextFillPath(c);
+    CGContextSetRGBFillColor(c, 1, 1, 1, alpha); CGContextAddPath(c, path); CGContextFillPath(c);
     CGPathRelease(path); CGContextRelease(c); CGColorSpaceRelease(space);
-    return LECornerRadius(px, Side, Side, Side * 4);
+    return LECornerRadius(px, Side, Side, Side * 4, (uint8_t)round(alpha * 255));
+}
+static CGFloat Measured(CGFloat radius) { return Corner(radius, 1); }
+/// A strip 20 wide and 200 high that is only there between two rows.
+static uint8_t Solid(int from, int to, uint8_t alpha) {
+    uint8_t px[200 * 20 * 4] = {0};
+    for (int y = from; y < to; y++) for (int x = 0; x < 20; x++) px[(y * 20 + x) * 4 + 3] = alpha;
+    return LESolid(px, 20, 200, 20, 80);
 }
 
 int main(void) { @autoreleasepool {
@@ -36,6 +43,10 @@ int main(void) { @autoreleasepool {
     uint8_t strip[40 * 4];
     for (int i = 0; i < 40; i++) { uint8_t v = i < 28 ? 250 : 20; strip[i * 4] = strip[i * 4 + 1] = strip[i * 4 + 2] = v; strip[i * 4 + 3] = 255; }
     LERGB main = {0};
+    Check(fabs(Corner(16, 0.8) - 16) < 1.5 && fabs(Corner(30, 0.5) - 30) < 1.5, @"a see-through window's corner is measured too");
+    Check(LECornerRadius((uint8_t[40 * 40 * 4]){0}, 40, 40, 160, 255) < 0, @"a blank picture has no corner");
+    Check(Solid(0, 200, 255) == 255 && Solid(3, 197, 204) == 204, @"a whole capture says how solid the window is");
+    Check(Solid(0, 0, 0) == 0 && Solid(182, 200, 255) == 0 && Solid(0, 110, 255) == 0, @"a blank or misplaced capture is not used");
     Check(LEMainColour(strip, 40, 1, 160, &main) && fabs(main.r * 255 - 250) < 1, @"the background wins over the text drawn on it");
     memset(strip, 0, sizeof strip);
     Check(!LEMainColour(strip, 40, 1, 160, &main), @"a see-through strip gives no colour");

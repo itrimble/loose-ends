@@ -28,10 +28,10 @@ static NSString *Read(NSString *path, NSString *inside, unsigned long long most)
     return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
 }
 
-static NSString *RunGit(NSString *path, NSArray *arguments, NSArray<NSString *> *blank) {
+static NSData *RunGit(NSString *path, NSArray *arguments, NSArray<NSString *> *blank) {
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/git"];
-    task.arguments = [@[@"--no-optional-locks", @"-c", @"core.fsmonitor=false", @"-c", @"log.showSignature=false", @"-C", path] arrayByAddingObjectsFromArray:arguments];
+    task.arguments = [@[@"--no-optional-locks", @"-c", @"core.fsmonitor=false", @"-c", @"log.showSignature=false", @"-c", @"core.quotePath=true", @"-C", path] arrayByAddingObjectsFromArray:arguments];
     NSMutableDictionary *env = NSProcessInfo.processInfo.environment.mutableCopy;
     env[@"GIT_NO_LAZY_FETCH"] = @"1"; env[@"GIT_ALLOW_PROTOCOL"] = @""; env[@"GIT_TERMINAL_PROMPT"] = @"0"; // never go to a network
     env[@"GIT_CONFIG_COUNT"] = @(blank.count).stringValue;
@@ -50,17 +50,31 @@ static NSString *RunGit(NSString *path, NSArray *arguments, NSArray<NSString *> 
     });
     NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
     [task waitUntilExit];
-    return task.terminationStatus ? nil : [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    return task.terminationStatus ? nil : data;
+}
+
+static NSString *GitText(NSString *path, NSArray *arguments, NSArray<NSString *> *blank) {
+    NSData *data = RunGit(path, arguments, blank);
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] : nil;
 }
 
 /// A repository's own settings can name programs for Git to run, and you may not have written them. Filters are the ones that looking at
 /// changes would use, so the repository's filters are switched off by name. Your own settings, outside the repository, still count.
+/// Returns nil when that cannot be done for certain. Then Git must not be asked about changes at all.
 static NSArray<NSString *> *FiltersNamedBy(NSString *path) {
+    NSData *data = RunGit(path, @[@"config", @"--includes", @"--show-scope", @"--name-only", @"-z", @"--list"], @[]);
+    const char *at = data.bytes, *end = at + data.length;
+    if (!data.length || end[-1] != 0) return nil;
     NSMutableOrderedSet *keys = [NSMutableOrderedSet orderedSet];
-    for (NSString *scope in @[@"--local", @"--worktree"])
-        for (NSString *key in [RunGit(path, @[@"config", scope, @"--includes", @"--name-only", @"-z", @"--list"], @[]) componentsSeparatedByString:@"\0"])
-            if ([key hasPrefix:@"filter."]) [keys addObject:key];
-    return keys.array;
+    while (at < end) { // pairs of scope and name, compared as bytes so no odd character can hide a name
+        const char *scope = at, *name = scope + strlen(scope) + 1;
+        if (name >= end) return nil;
+        at = name + strlen(name) + 1;
+        if (strncmp(name, "filter.", 7) || !strcmp(scope, "system") || !strcmp(scope, "global")) continue;
+        for (const char *c = name; *c; c++) if (*c < 0x20 || *c > 0x7E) return nil;
+        [keys addObject:@(name)];
+    }
+    return keys.count > 1000 ? nil : keys.array;
 }
 
 /// An optional PROJECTS.md gives names, tiers, and the folders that should stay out of the way.
@@ -97,7 +111,7 @@ static BOOL IsNoise(NSString *file) {
 - (NSDate *)readRepository:(NSString *)path into:(LEProject *)p newest:(NSDate *)newest {
     NSString *branch = nil;
     NSArray *blank = FiltersNamedBy(path);
-    NSString *status = RunGit(path, @[@"status", @"--porcelain=v1", @"-b", @"--ignore-submodules=all"], blank); // a submodule has settings of its own
+    NSString *status = blank ? GitText(path, @[@"status", @"--porcelain=v1", @"-b", @"--ignore-submodules=all"], blank) : nil; // a submodule has settings of its own
     NSInteger checked = 0;
     for (NSString *line in [status componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"## "]) {
@@ -113,7 +127,7 @@ static BOOL IsNoise(NSString *file) {
             if (checked++ < 100) [self touch:p date:[self modified:[path stringByAppendingPathComponent:file]]];
         }
     }
-    NSArray *log = [RunGit(path, @[@"log", @"-1", @"--no-show-signature", @"--format=%ct%x1f%s"], blank) componentsSeparatedByString:@"\x1f"];
+    NSArray *log = [GitText(path, @[@"log", @"-1", @"--no-show-signature", @"--format=%ct%x1f%s"], @[]) componentsSeparatedByString:@"\x1f"];
     NSDate *date = log.count == 2 ? [NSDate dateWithTimeIntervalSince1970:[log[0] doubleValue]] : nil;
     [self touch:p date:date];
     if (!p.branch || (date && (!newest || [date compare:newest] == NSOrderedDescending))) {

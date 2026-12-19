@@ -44,13 +44,23 @@ NSDictionary *LENeighbourIn(NSArray<NSDictionary *> *windows, NSRect panel, NSRe
     return nil;
 }
 
-CGFloat LECornerRadius(const uint8_t *rgba, size_t side, size_t width, size_t bytesPerRow) {
+CGFloat LECornerRadius(const uint8_t *rgba, size_t side, size_t width, size_t bytesPerRow, uint8_t solid) {
     // Walk in along the diagonal. A quarter circle of radius r is met after r * (1 - 1/√2) of it.
     double clear = 0;
     for (size_t i = 0; i < side && i < width; i++) {
-        double alpha = rgba[i * bytesPerRow + (width - 1 - i) * 4 + 3] / 255.0;
+        double alpha = MIN(1, rgba[i * bytesPerRow + (width - 1 - i) * 4 + 3] / (double)MAX(1, solid));
         clear += 1 - alpha;
-        if (alpha > 0.99) break;
+        if (alpha > 0.98) return clear < 1 ? 0 : clear / (1 - M_SQRT1_2);
     }
-    return clear < 1 ? 0 : clear / (1 - M_SQRT1_2);
+    return -1;
+}
+
+uint8_t LESolid(const uint8_t *rgba, size_t width, size_t height, size_t side, size_t bytesPerRow) {
+    if (height < side * 3) return 0;
+    size_t levels[256] = {0}, rows = height - 2 * side, faint = 0, half = 0;
+    for (size_t y = side; y < height - side; y++) levels[rgba[y * bytesPerRow + width / 2 * 4 + 3]]++;
+    for (int a = 0; a < 26; a++) faint += levels[a];
+    if (faint * 20 > rows) return 0;
+    for (int a = 0; a < 256; a++) if ((half += levels[a]) * 2 >= rows) return (uint8_t)a;
+    return 0;
 }
