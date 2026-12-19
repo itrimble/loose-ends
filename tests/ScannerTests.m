@@ -1,0 +1,39 @@
+#import "ProjectScanner.h"
+static int failures = 0;
+static void Check(BOOL ok, NSString *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what.UTF8String); if (!ok) failures++; }
+int main(void) { @autoreleasepool {
+    // Made-up projects in a temporary folder; the real projects are never touched.
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *script = @"set -e; mkdir -p \"$0\"; cd \"$0\"; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null\n"
+        "repo() { git init -q -b \"$2\" \"$1\"; echo a > \"$1/a\"; git -C \"$1\" add a; GIT_COMMITTER_DATE=\"$3\" git -C \"$1\" -c user.name=t -c user.email=t@example.invalid commit -qm \"$4\"; }\n"
+        "repo outer/old old '2026-01-01T00:00:00Z' 'older work'; repo outer/new new '2026-02-01T00:00:00Z' 'newer work'\n"
+        "echo b > outer/old/b; echo b > outer/new/b\n"
+        "repo tidy main '2026-01-01T00:00:00Z' 'done'; touch tidy/README.md tidy/Handoff.md; mkdir -p tidy/.hermes tidy/s/__pycache__; echo k > tidy/s/k; git -C tidy add s/k; git -C tidy -c user.name=t -c user.email=t@example.invalid commit -qm k; touch tidy/.hermes/x tidy/s/__pycache__/y\n"
+        "repo edited main '2026-01-01T00:00:00Z' 'readme'; echo r > edited/README.md; git -C edited add README.md; git -C edited -c user.name=t -c user.email=t@example.invalid commit -qm r; echo more >> edited/README.md\n"
+        "mkdir -p tidy/App/AppIcon.appiconset tidy/node_modules/x/AppIcon.appiconset; echo 1 > tidy/App/AppIcon.appiconset/small.png; echo 12345 > tidy/App/AppIcon.appiconset/big.png; echo 123456789 > tidy/node_modules/x/AppIcon.appiconset/no.png\n"
+        "git -C tidy add App; git -C tidy -c user.name=t -c user.email=t@example.invalid commit -qm i; echo node_modules > tidy/.git/info/exclude\n"
+        "repo lists main '2026-01-01T00:00:00Z' l; printf '## Next\\n- from the to-do file\\n- in both\\n' > lists/TODO.md; printf '## Next\\n- from the handover\\n- in both\\n' > lists/HANDOVER.md; mkdir lists-site; echo lists.example > lists-site/CNAME\n"
+        "repo lone-site main '2026-01-01T00:00:00Z' s; echo 'not a host!' > lone-site/CNAME\n"
+        "ln -s /Volumes linked; mkdir empty";
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:@"/bin/bash"]; task.arguments = @[@"-c", script, root];
+    [task launchAndReturnError:nil]; [task waitUntilExit];
+    Check(task.terminationStatus == 0, @"test projects were made");
+    NSMutableDictionary<NSString *, LEProject *> *found = [NSMutableDictionary dictionary];
+    for (LEProject *p in [[[LEScanner alloc] initWithRoot:root map:@{@"logos": @{@"edited": @"art/logo.png"}, @"symbols": @{@"outer": @"cube"}}] scan]) found[p.folder] = p;
+    Check(found[@"outer"].dirtyCount == 2, @"changes in repositories one folder down add up");
+    Check([found[@"outer"].lastCommit isEqual:@"newer work"] && [found[@"outer"].branch isEqual:@"new"], @"branch and commit come from the newest repository");
+    Check(found[@"tidy"] && found[@"tidy"].dirtyCount == 0, @"generated files are not unfinished work");
+    Check(found[@"edited"].dirtyCount == 1, @"an edited README still counts");
+    Check([found[@"tidy"].logoPath hasSuffix:@"tidy/App/AppIcon.appiconset/big.png"], @"a new project's own app icon is found, largest picture first");
+    Check([found[@"edited"].logoPath hasSuffix:@"edited/art/logo.png"] && !found[@"outer"].logoPath && [found[@"outer"].symbol isEqual:@"cube"], @"the product map decides logos and symbols");
+    Check(!found[@"linked"] && !found[@"empty"], @"links and empty folders are left out");
+    Check([[found[@"lists"].items valueForKey:@"text"] isEqual:@[@"from the handover", @"in both", @"from the to-do file"]], @"the handover and the to-do file are both read, without repeats");
+    Check(found[@"lists"].dirtyCount == 0, @"editing your notes is not unfinished work");
+    Check([found[@"lists"].siteHost isEqual:@"lists.example"] && !found[@"lists-site"], @"a website next door belongs to its project");
+    Check(found[@"lone-site"] && !found[@"lone-site"].siteHost, @"a site on its own is a project, and a bad address is ignored");
+    Check([[LEScanner alloc] initWithRoot:root map:(id)@[@"wrong"]].scan.count == found.count && [[LEScanner alloc] initWithRoot:root map:@{@"names": @{@"tidy": @7}, @"logos": @"x"}].scan.count == found.count, @"a badly written projects file does no harm");
+    [NSFileManager.defaultManager removeItemAtPath:root error:nil];
+    printf("%d failed\n", failures);
+    return failures ? 1 : 0;
+} }
