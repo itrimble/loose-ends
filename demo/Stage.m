@@ -1,6 +1,7 @@
 // Two small tools for the film.
 //   stage neighbour X,Y,W,H              shows an invented writing app at that place. It turns dark or light when told to
-//   stage record OUT X,Y,W,H STATE PID…  records only the windows of the given programs, until STATE/done appears
+//   stage record OUT X,Y,W,H STATE PID…  records only the windows of the given programs, until STATE/done appears.
+//                                        When STATE/terminal-window appears, the one window it names is added
 // Places are in screen points with the origin at the bottom left of the main display. Nothing else on the screen is ever recorded.
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -32,13 +33,32 @@ static void ShowNeighbour(NSRect frame) {
     [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"loose-ends.demo.look" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { Dress(w, title, body, [n.object isEqual:@"dark"]); }];
 }
 
-@interface Recorder : NSObject <SCRecordingOutputDelegate> @property SCStream *stream; @property NSString *state; @end
+@interface Recorder : NSObject <SCRecordingOutputDelegate> @property SCStream *stream; @property NSString *state; @property SCDisplay *display; @property NSArray<NSNumber *> *pids; @property BOOL added; @end
 @implementation Recorder
+- (void)addTerminal {
+    CGWindowID number = (CGWindowID)[NSString stringWithContentsOfFile:[self.state stringByAppendingPathComponent:@"terminal-window"] encoding:NSUTF8StringEncoding error:nil].integerValue;
+    if (!number) return;
+    self.added = YES;
+    [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *content, NSError *error) {
+        NSMutableArray *windows = [NSMutableArray array];
+        BOOL found = NO;
+        for (SCWindow *w in content.windows) {
+            if (w.windowID == number) found = YES;
+            if (w.windowID == number || [self.pids containsObject:@(w.owningApplication.processID)]) [windows addObject:w];
+        }
+        if (!found) { NSLog(@"the terminal window was not found"); exit(1); }
+        [self.stream updateContentFilter:[[SCContentFilter alloc] initWithDisplay:self.display includingWindows:windows] completionHandler:^(NSError *e) {
+            if (e) { NSLog(@"%@", e); exit(1); }
+            [@"" writeToFile:[self.state stringByAppendingPathComponent:@"terminal-up"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }];
+    }];
+}
 - (void)recordingOutputDidStartRecording:(SCRecordingOutput *)o {
     dispatch_async(dispatch_get_main_queue(), ^{
         [@"" writeToFile:[self.state stringByAppendingPathComponent:@"go"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:90];
+        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:600];
         [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+            if (!self.added) [self addTerminal];
             if (![NSFileManager.defaultManager fileExistsAtPath:[self.state stringByAppendingPathComponent:@"done"]] && limit.timeIntervalSinceNow > 0) return;
             [t invalidate];
             [self.stream stopCaptureWithCompletionHandler:^(NSError *e) { if (e) { NSLog(@"%@", e); exit(1); } }];
@@ -61,6 +81,7 @@ static void Record(NSString *out, NSRect place, NSString *state, NSArray<NSNumbe
             NSMutableArray *apps = [NSMutableArray array];
             for (SCRunningApplication *a in content.applications) if ([pids containsObject:@(a.processID)]) [apps addObject:a];
             if (!display || apps.count != pids.count) { NSLog(@"no display, or a program was not found: %@", error); exit(1); }
+            recorder.display = display; recorder.pids = pids;
             SCStreamConfiguration *c = [SCStreamConfiguration new];
             c.sourceRect = NSMakeRect(place.origin.x - screen.frame.origin.x, NSMaxY(screen.frame) - NSMaxY(place), place.size.width, place.size.height);
             c.width = (size_t)(place.size.width * screen.backingScaleFactor); c.height = (size_t)(place.size.height * screen.backingScaleFactor);

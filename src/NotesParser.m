@@ -47,7 +47,7 @@ static NSRegularExpression *you, *waits, *yours, *aboutYou;
 }
 
 + (NSArray<LEItem *> *)itemsInMarkdown:(NSString *)markdown {
-    static NSRegularExpression *heading, *wanted, *unwanted, *bullet, *box, *skip;
+    static NSRegularExpression *heading, *wanted, *unwanted, *bullet, *box, *skip, *mark;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         heading = Re(@"^(#{1,6})\\s+(.*)$");
@@ -55,6 +55,7 @@ static NSRegularExpression *you, *waits, *yours, *aboutYou;
         unwanted = Re(@"\\b(how to|notes for|whoever|completed|done)\\b");
         bullet = Re(@"^(\\s*)(?:[-*+]|\\d+[.)])\\s+(.*)$");
         box = Re(@"^\\[( |x)\\]\\s*(.*)$");
+        mark = Re(@"^\\[(needs me|waiting on something)\\]\\s*"); // what a session's goal calls them, so sessions write it back
         // Guardrails, finished lines and empty placeholders are not things to do.
         skip = Re(@"^(~~|✅|✔|done\\b|completed\\b|none\\b|n/a\\b|nothing\\b|no (pending|open|remaining|outstanding)\\b|note:|add pending tasks\\b|do not\\b|don't\\b|never\\b|leave\\b.*\\balone\\b)");
     });
@@ -99,9 +100,12 @@ static NSRegularExpression *you, *waits, *yours, *aboutYou;
     NSMutableSet *seen = [NSMutableSet set];
     for (NSString *raw in found) {
         NSString *text = [self plain:raw];
+        NSTextCheckingResult *m = [mark firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
+        BOOL mine = m && [[text substringWithRange:[m rangeAtIndex:1]] caseInsensitiveCompare:@"needs me"] == NSOrderedSame;
+        if (m) text = [text substringFromIndex:NSMaxRange(m.range)];
         if (text.length < 4 || Has(skip, text) || [seen containsObject:text]) continue;
         [seen addObject:text];
-        [items addObject:[LEItem itemWithText:text kind:[self kindOf:text]]];
+        [items addObject:[LEItem itemWithText:text kind:mine ? LEItemWaitingOnYou : m ? LEItemWaiting : [self kindOf:text]]];
         if (items.count == 40) break;
     }
     return items;

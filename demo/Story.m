@@ -2,6 +2,7 @@
 // Waits for LE_STATE_DIR/go, writes the time of each beat to beats.txt, then writes "done".
 #import "../tests/Drive.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 static NSWindow *pointer; static NSDate *began; static NSMutableString *beats;
 static NSString *In(NSString *name) { return [NSProcessInfo.processInfo.environment[@"LE_STATE_DIR"] stringByAppendingPathComponent:name]; }
 static void Beat(NSString *name) { [beats appendFormat:@"%.2f %@\n", -began.timeIntervalSinceNow, name]; }
@@ -36,6 +37,16 @@ typedef void (^Step)(Next next);
 static Step Wait(double seconds) { return ^(Next next) { After(seconds, next); }; }
 static Step Do(void (^work)(void)) { return ^(Next next) { work(); next(); }; }
 static Step PressAt(CGFloat fx, NSView *(^find)(void)) { return ^(Next next) { Press(find(), fx, .5, next); }; }
+/// Goes on when a file appears. The session takes as long as it takes.
+static Step Until(NSString *file, double limit) { return ^(Next next) {
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:limit];
+    [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+        BOOL there = [NSFileManager.defaultManager fileExistsAtPath:In(file)];
+        if (!there && end.timeIntervalSinceNow > 0) return;
+        [t invalidate];
+        if (there) next(); else [[@"gave up waiting for " stringByAppendingString:file] writeToFile:In(@"done") atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }];
+}; }
 static Step Mark(NSString *name) { return Do(^{ Beat(name); }); }
 static void Run(NSArray<Step> *steps, NSUInteger i) { if (i < steps.count) steps[i](^{ Run(steps, i + 1); }); }
 
@@ -43,11 +54,14 @@ static void Play(void) {
     NSView *(^tabs)(void) = ^NSView *{ return Kind(@"NSSegmentedControl"); };
     NSView *(^tick)(void) = ^NSView *{ return Labelled(@"Pick for a session", 0); }; // a ticked one changes its label, so this finds the next
     Run(@[
-        Mark(@"today"), Wait(3.2),
-        PressAt(.75, tabs), Mark(@"birds-eye"), Wait(3.0),
+        Mark(@"today"), Wait(8),
+        PressAt(.75, tabs), Mark(@"birds-eye"), Wait(5),
         PressAt(.5, ^NSView *{ return Card(@"Tidepool,"); }), Mark(@"project"), Wait(2.2),
         PressAt(.5, tick), Wait(0.3), PressAt(.5, tick), Mark(@"ticked"), Wait(1.2),
-        PressAt(.5, ^NSView *{ return Labelled(@"Start session on the ticked", 0); }), Mark(@"started"), Wait(2.4),
+        PressAt(.5, ^NSView *{ return Labelled(@"Start session on the ticked", 0); }), Mark(@"started"),
+        Until(@"terminal-up", 60), Mark(@"terminal"), Until(@"session-done", 420), Mark(@"session-done"), Wait(8),
+        Do(^{ [NSNotificationCenter.defaultCenter postNotificationName:@"LESettingsChanged" object:@"names"]; }), // the same as Check Projects Now
+        Wait(3), Mark(@"checked"), Wait(5), Do(^{ [@"" writeToFile:In(@"close-terminal") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }), Wait(4),
         PressAt(.5, ^NSView *{ return Button(@"‹ Back"); }), Wait(0.2), PressAt(.25, tabs), Mark(@"beside"), Wait(1.6),
         Do(^{ Set(@"corners", @"blend"); }), Mark(@"joined"), Wait(1.6),
         Do(^{ Set(@"matchColours", @"1"); }), Wait(1.6),
@@ -61,6 +75,11 @@ static void Play(void) {
 }
 __attribute__((constructor)) static void Start(void) {
     if (!NSProcessInfo.processInfo.environment[@"LE_STATE_DIR"] || !NSProcessInfo.processInfo.environment[@"LE_AGENT"]) { puts("Set LE_STATE_DIR and LE_AGENT."); _exit(2); }
+    // As on a Mac without iTerm2: sessions open in Terminal, in a window of their own.
+    NSURL *terminal = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.Terminal"];
+    Method m = class_getClassMethod(NSClassFromString(@"LESession"), NSSelectorFromString(@"terminal"));
+    if (!terminal || !m) { puts("Terminal was not found."); _exit(2); }
+    method_setImplementation(m, imp_implementationWithBlock(^NSURL *(id me) { return terminal; }));
     dispatch_async(dispatch_get_main_queue(), ^{
         beats = [NSMutableString string];
         [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {

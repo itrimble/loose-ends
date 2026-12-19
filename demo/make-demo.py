@@ -74,6 +74,49 @@ PROJECTS = [
     ('letterpress', 75, False, None, 0, 0, None, ''),
     ('morning-list', 15, False, None, 2, 0, None, ''),
 ]
+# Tidepool has a small real bug, so the film can show a real coding session fixing it.
+FILES = {'tidepool': {
+    '.gitignore': '__pycache__/\n',
+    'tides.json': """{
+  "station": "Harbour wall",
+  "zone": "Europe/London",
+  "low_water": ["2026-01-14T16:05", "2026-07-14T16:05"]
+}
+""",
+    'chart.py': """\"\"\"Draws the tide chart.\"\"\"
+import json, pathlib
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def label(saved, zone):
+    \"\"\"The time to print on the chart.\"\"\"
+    when = datetime.fromisoformat(saved).replace(tzinfo=ZoneInfo(zone))
+    return (when + when.dst()).strftime('%H:%M')
+
+
+def draw(tides):
+    print(f"Low water at the {tides['station'].lower()}")
+    for saved in tides['low_water']:
+        print(f"  {saved[:10]}  {label(saved, tides['zone'])}")
+
+
+if __name__ == '__main__':
+    draw(json.loads(pathlib.Path('tides.json').read_text()))
+""",
+    'test_chart.py': """import unittest
+from chart import label
+
+
+class ChartTests(unittest.TestCase):
+    def test_winter(self):
+        self.assertEqual(label('2026-01-14T16:05', 'Europe/London'), '16:05')
+
+
+if __name__ == '__main__':
+    unittest.main()
+""",
+}}
 SYMBOLS = {'bus-stop': 'bus', 'letterpress': 'printer', 'morning-list': 'sunrise'}
 NAMES = {f: f.replace('-', ' ').title() for f in [p[0] for p in PROJECTS]}
 
@@ -109,6 +152,8 @@ def make(root, name, days, is_app, site, dirty, unpushed, notes, text):
         icon(path, *ICONS[name])
     for i in range(dirty):
         (path / f'draft-{i + 1}.txt').write_text('first version\n')
+    for file, body in FILES.get(name, {}).items():
+        (path / file).write_text(body)
     if notes:
         (path / notes).write_text(text)
     git(path, 'add', '-A', ago=days)
