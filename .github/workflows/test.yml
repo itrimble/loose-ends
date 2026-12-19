@@ -1,0 +1,26 @@
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: clang --version && swift --version
+      - run: scripts/build.sh # runs the tests first, and builds nothing if one fails
+      - run: ditto -c -k --keepParent "build/Loose Ends.app" "$RUNNER_TEMP/loose-ends.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loose-ends-unsigned
+          path: ${{ runner.temp }}/loose-ends.zip
+          retention-days: 7

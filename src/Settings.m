@@ -82,6 +82,7 @@ static NSTextField *Note(NSString *text) {
 static NSStackView *Stack(NSArray *views) {
     NSStackView *s = [NSStackView stackViewWithViews:views];
     s.orientation = NSUserInterfaceLayoutOrientationVertical; s.alignment = NSLayoutAttributeLeading; s.spacing = 6;
+    [s setHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationVertical];
     return s;
 }
 - (NSPopUpButton *)popUp:(NSArray<NSArray<NSString *> *> *)choices key:(NSString *)key label:(NSString *)label {
@@ -158,6 +159,7 @@ static NSStackView *Stack(NSArray *views) {
     _colourNote.stringValue = !LESettings.matchesColours ? @"Text always keeps a readable contrast."
         : CGPreflightScreenCaptureAccess() ? @"Loose Ends looks at the edge of the window beside it, keeps the colour, and throws the picture away."
         : @"This needs Screen Recording, because that is how macOS lets one app see another's colours. Turn on Loose Ends in System Settings > Privacy & Security, then reopen it. Until then it follows light or dark mode.";
+    [_window setContentSize:_window.contentView.fittingSize]; // the notes change height
 }
 - (void)choose { [LESettings chooseRoot:^{ self->_path.stringValue = LESettings.root.stringByAbbreviatingWithTildeInPath; }]; }
 - (void)picked:(NSPopUpButton *)menu {
