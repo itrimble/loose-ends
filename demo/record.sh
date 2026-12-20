@@ -102,7 +102,7 @@ export LE_PROJECTS="$out/demo/projects" LE_STATE_DIR="$state"
 "$work/stage" neighbour "$((x + 80)),$((y + 45)),959,810" & pids+=($!); neighbour=$!
 LE_FRAME="{{$((x + 1040)), $((y + 45))}, {480, 810}}" LE_AGENT="$work/agent" DYLD_INSERT_LIBRARIES="$work/story.dylib" \
   "$app/Contents/MacOS/LooseEnds" -names Sam -AppleShowScrollBars WhenScrolling & pids+=($!); panel=$!
-for _ in $(seq 300); do [ -e "$state/ready" ] && break; kill -0 $panel; sleep 0.1; done
+for _ in $(seq 1200); do [ -e "$state/ready" ] && break; kill -0 $panel; sleep 0.1; done # Qwen has to load and reword first: 21 seconds on a quiet M4 Max
 [ -e "$state/ready" ] || { echo "The app did not get ready." >&2; exit 1; }
 watch_session & pids+=($!)
 rm -f "$out/raw.mov"

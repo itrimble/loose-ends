@@ -1,5 +1,5 @@
 // Two small tools for the film.
-//   stage neighbour X,Y,W,H              shows an invented writing app at that place. It turns dark or light when told to
+//   stage neighbour X,Y,W,H              shows an invented writing app at that place. It turns dark or light when told to, and comes to the front
 //   stage record OUT X,Y,W,H STATE PID…  records only the windows of the given programs, until STATE/done appears.
 //                                        When STATE/terminal-window appears, the one window it names is added
 // Places are in screen points with the origin at the bottom left of the main display. Nothing else on the screen is ever recorded.
@@ -30,7 +30,10 @@ static void ShowNeighbour(NSRect frame) {
     Dress(w, title, body, NO);
     [w setFrame:frame display:YES];
     [w orderFrontRegardless];
-    [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"loose-ends.demo.look" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { Dress(w, title, body, [n.object isEqual:@"dark"]); }];
+    [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"loose-ends.demo.look" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        Dress(w, title, body, [n.object isEqual:@"dark"]);
+        [w orderFrontRegardless]; // closing the session can bring another Terminal window over this one
+    }];
 }
 
 @interface Recorder : NSObject <SCRecordingOutputDelegate> @property SCStream *stream; @property NSString *state; @property SCDisplay *display; @property NSArray<NSNumber *> *pids; @property BOOL added; @end
