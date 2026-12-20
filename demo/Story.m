@@ -84,7 +84,7 @@ static void Play(void) {
         PressAt(.5, tick), Wait(0.3), PressAt(.5, tick), Mark(@"ticked"), Wait(1.2),
         PressAt(.5, ^NSView *{ return Labelled(@"Start session on the ticked", 0); }), Mark(@"started"),
         Until(@"terminal-up", 60), Mark(@"terminal"), Do(^{ WatchTheList(); }), Until(@"session-done", 420), Mark(@"session-done"), UntilGone(20), Wait(5), Do(^{ [@"" writeToFile:In(@"close-terminal") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }), Wait(4),
-        PressAt(.5, ^NSView *{ return Button(@"‹ Back"); }), Wait(0.2), PressAt(.25, tabs), Mark(@"beside"), Wait(1.6),
+        Do(^{ Neighbour(@"light"); }), PressAt(.5, ^NSView *{ return Button(@"‹ Back"); }), Wait(0.2), PressAt(.25, tabs), Mark(@"beside"), Wait(1.6),
         Do(^{ Set(@"corners", @"blend"); }), Mark(@"joined"), Wait(1.6),
         Do(^{ Set(@"matchColours", @"1"); }), Wait(1.6),
         Do(^{ Neighbour(@"dark"); }), Mark(@"dark"), Wait(6.5),
