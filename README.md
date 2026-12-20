@@ -31,7 +31,7 @@ This is my favourite part. Tick the loose ends that go together, press **Start s
 <p align="center"><img src="docs/session.webp" width="760" alt="A terminal beside the Loose Ends panel. Claude Code reports that the tide chart is fixed and tested, asks what price the store page should launch at, and says Goal achieved. The panel lists three loose ends."></p>
 <p align="center"><i>A real Claude Code session on an invented project, captured on 19 December 2026. It took 31 seconds.</i></p>
 
-The goal asks for proof that each thing is done. Anything that's your decision is marked **[needs me]**, so the session asks you and leaves it alone. At the end it takes the finished ones out of the notes, and they drop off the panel.
+The goal asks for proof that each thing is done. Anything that's your decision is marked **[needs me]**, so the session asks you and leaves it alone. At the end it takes the finished ones out of the notes, and they drop off the panel by themselves.
 
 It opens iTerm2 if you have it, or Terminal. Your coding tool needs its own account, and its own permission settings still apply.
 
@@ -55,28 +55,39 @@ The panel sits just above the Dock and slides when the space changes. It copies 
 
 Copying exact corners and colours needs macOS's Screen Recording permission. It's off unless you choose it. Without it, you get the usual macOS corner, and light or dark mode.
 
+## It keeps up by itself
+
+You never press refresh. When a note changes or you commit something, the panel waits until that project has been quiet for three seconds, reads it again, and updates. Finish something, and it leaves the list. Anything you'd ticked or half typed stays where it was.
+
 ## Where's the AI?
 
-In one small job. Plain code decides what's unfinished. If a note is long and rambling, Apple's on-device model turns it into one short instruction. Then plain code checks the result against your note, and if it strayed, you see your own words instead.
+In one small job. Plain code decides what's on the list. If a note is long and rambling, a small AI on your Mac turns it into one short instruction. Plain code then checks that against your note, and if it strayed, you see your own words instead. Your original always sits right underneath.
 
-I did test a bigger job on 18 December 2026, with 58 items that were either done or not:
+You can pick from two:
 
-| | Sorted correctly | Extra memory |
-|---|---|---|
-| Apple's built-in model | 43 of 58 | nothing to install |
-| Ternary Bonsai 2 4B | 52 of 58 | about 6.3 GB |
+- **Qwen 3.5 4B**, if you add it. Press **Download Qwen** in Settings. It's a 2.7 GB download from Hugging Face, checked when it arrives. It also tells you when a note reads as if it's already finished.
+- **Apple's built-in model**, if you don't. There's nothing to install, but Apple Intelligence has to be on.
 
-That was one run on one Mac. Neither is good enough to tell me something's finished when it isn't, so the rules keep that job.
+On 19 December 2026 both got the same 40 long notes from my own projects. Claude, which helped me build this, read the answers without knowing which model wrote which:
+
+| | Good | Misleading | Kept my own words |
+|---|---|---|---|
+| Apple's model | 9 | 14 | 17 |
+| Qwen 3.5 4B | 20 | 7 | 13 |
+
+Qwen's row includes a step Apple's doesn't have: it's asked first whether the note is still open. I added that after seeing the first results. Without it, Qwen got 20 good and 16 misleading. It's one run on one Mac, and 7 in 40 is still too many to trust blindly. So the AI never hides anything. It only says a note looks finished, and you decide.
+
+Qwen used about 3 GB of memory while it worked, and the app puts it away after a minute of quiet.
 
 ## What it won't do
 
-- **Send anything anywhere.** There's no account and no tracking. The exceptions are yours: a coding session talks to whatever service your coding tool uses, and **Visit** opens a project's website in your browser.
+- **Send your notes anywhere.** There's no account and no tracking. It goes online only when you press something: a coding session talks to whatever service your coding tool uses, **Visit** opens a project's website in your browser, and **Download Qwen** fetches the model.
 - **Read your mind.** If nothing is written down and Git is clean, it can't know.
 - **Trust a stranger's project.** A folder can carry Git settings that run programs. Loose Ends switches those off before it looks, and skips the check if it can't be sure.
 
 ## Build it
 
-You need a Mac with Apple silicon, macOS 26 and a current Xcode.
+You need a Mac with Apple silicon, macOS 26 and a current Xcode. The first build also fetches [llama.cpp](https://github.com/ggml-org/llama.cpp), the engine that runs Qwen, and checks that it's the exact release it expects.
 
 ```sh
 scripts/build.sh                  # runs the tests, then makes build/Loose Ends.app
@@ -97,6 +108,6 @@ To fix a name, website or icon it got wrong, add `~/Library/Application Support/
 
 Each key is a folder name. Logos are paths inside the project, and symbols are SF Symbols names.
 
-It's written in Objective-C, with one Swift file for Apple's model. On my M4 Max it uses under 1% of one core while it waits. The film on the website comes from `demo/`, with the same invented projects: `record.sh` records it, `voice.py` speaks the narration with a voice that runs on the Mac, and `edit.py` cuts it. `music.py` works out every note, so there's no music to license.
+It's written in Objective-C, with one Swift file for Apple's model. On my M4 Max it used under 1% of one core over two minutes, with other work going on in the folder it watches. The film on the website comes from `demo/`, with the same invented projects: `record.sh` records it, `voice.py` speaks the narration with a voice that runs on the Mac, and `edit.py` cuts it. `music.py` works out every note, so there's no music to license.
 
 Made by Ian Trimble at [Remnant Security](https://remnantsecurity.com). [MIT licence](LICENSE).

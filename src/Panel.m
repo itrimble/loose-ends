@@ -3,8 +3,10 @@
 #import "Frame.h"
 #import "NotesParser.h"
 #import "ProjectScanner.h"
+#import "Qwen.h"
 #import "Session.h"
 #import "Settings.h"
+#import "Watcher.h"
 #import "Wording.h"
 
 @interface LEFlipped : NSView @end
@@ -15,14 +17,14 @@
 @interface LEPanelController () <LENavigator, NSMenuDelegate> @end
 @implementation LEPanelController {
     LEFrame *_frame; NSStatusItem *_status; NSScrollView *_scroll; NSStackView *_column, *_header; NSImageView *_logo;
-    NSTextField *_title, *_subtitle; NSSegmentedControl *_tabs; NSButton *_back; LEPages *_pages; LEScanner *_scanner; LEProject *_open; LEWording *_wording;
+    NSTextField *_title, *_subtitle; NSSegmentedControl *_tabs; NSButton *_back; LEPages *_pages; LEScanner *_scanner; LEWatcher *_watcher; NSString *_watched; NSMutableSet<NSString *> *_touched; LEProject *_open; LEWording *_wording;
     BOOL _scanning, _scanAgain; NSString *_snapshotDir, *_snapshotProject; NSDate *_scanned; LEPaperView *_bar; NSTextField *_barText; NSLayoutConstraint *_aboveBar, *_toBottom; NSInteger _cameFrom;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     [LESettings start];
     _pages = [LEPages new]; _pages.navigator = self;
-    _wording = [LEWording new];
+    _wording = [LEWording new]; _touched = [NSMutableSet set];
     _frame = [LEFrame new];
     LELook = LEStandardPalette(NO);
     [self buildMenus];
@@ -33,12 +35,15 @@
     if (_snapshotDir) [_frame sizeForSnapshot]; else [_frame start];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingChanged:) name:LESettingsChanged object:nil];
     [self rescan];
+    // Changes are noticed as they happen. This is for folders on a network drive, where macOS may not say, and for days going by.
     if (!_snapshotDir) [NSTimer scheduledTimerWithTimeInterval:1800 target:self selector:@selector(rescan) userInfo:nil repeats:YES].tolerance = 120;
 }
 
+- (void)applicationWillTerminate:(NSNotification *)n { [LEQwen.shared putAway]; }
+
 - (void)settingChanged:(NSNotification *)n {
     if ([@[LEKeyRoot, LEKeyNames] containsObject:n.object]) { if ([n.object isEqual:LEKeyRoot]) _open = nil; [self rescan]; }
-    else if ([@[LEKeySites, LEKeyAgent, LEKeyCommand] containsObject:n.object]) [self reload];
+    else if ([@[LEKeySites, LEKeyAgent, LEKeyCommand, LEKeyQwen] containsObject:n.object]) [self reload];
     else [_frame settingsChanged];
 }
 
@@ -206,6 +211,7 @@ static NSTextField *FieldIn(NSView *view) {
     _subtitle.toolTip = [@"Checked " stringByAppendingString:[NSDateFormatter localizedStringFromDate:_scanned dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterShortStyle]];
 }
 
+/// Reads everything from the start.
 - (void)rescan {
     NSString *root = LESettings.root;
     if (!root) {
@@ -214,26 +220,54 @@ static NSTextField *FieldIn(NSView *view) {
         return;
     }
     if (_scanning) { _scanAgain = YES; return; }
-    _scanning = YES;
     [LENotesParser setNames:LESettings.names];
     _wording.reader = LESettings.names.firstObject ?: @"the user";
     NSData *map = [NSData dataWithContentsOfURL:[LEStore.shared.folder URLByAppendingPathComponent:@"projects.json"]]; // optional: nicer names, logos and sites
     _scanner = [[LEScanner alloc] initWithRoot:root map:(map ? [NSJSONSerialization JSONObjectWithData:map options:0 error:nil] : nil) ?: @{}];
+    if (!_snapshotDir && ![_watched isEqual:root]) {
+        __weak typeof(self) me = self;
+        [_watcher stop];
+        _watched = root;
+        _watcher = [[LEWatcher alloc] initWithFolder:root quiet:3 changed:^(NSSet<NSString *> *folders) { if (folders.count) [me read:folders]; else [me rescan]; }];
+    }
+    [_touched removeAllObjects];
+    [self read:NSSet.set];
+}
+/// Reads the projects that changed, or all of them when `folders` is empty.
+- (void)read:(NSSet<NSString *> *)folders {
+    if (_scanning) { [_touched unionSet:folders]; return; }
+    _scanning = YES;
     LEScanner *scanner = _scanner;
     // You are waiting for the first read. Later ones happen behind a page you already have.
     dispatch_async(dispatch_get_global_queue(_scanned ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<LEProject *> *projects = [scanner scan];
+        NSDate *start = NSDate.date;
+        NSArray<LEProject *> *projects = folders.count ? [scanner scanOnly:folders] : [scanner scan];
         for (LEProject *p in projects) LELogo(p.logoPath); // read the pictures here, so opening a page never waits
+        NSTimeInterval took = -start.timeIntervalSinceNow;
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_scanning = NO;
-            if (self->_scanAgain) { self->_scanAgain = NO; [self rescan]; return; } // the folder changed while it was reading
-            self->_scanned = NSDate.date; self->_pages.projects = projects;
-            [LEStore.shared noteScan:projects];
-            if (self->_open) for (LEProject *p in projects) if ([p.folder isEqual:self->_open.folder]) self->_open = p;
-            [self recolour];
-            if (self->_snapshotDir) [self runSnapshots];
+            self->_watcher.rest = MAX(5, 10 * took);
+            [self use:projects all:!folders.count];
         });
     });
+}
+- (void)use:(NSArray<LEProject *> *)projects all:(BOOL)all {
+    // Never swap the page under a button that is being pressed.
+    if (NSEvent.pressedMouseButtons && !_snapshotDir) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ [self use:projects all:all]; }); return; }
+    _scanning = NO;
+    if (_scanAgain) { _scanAgain = NO; [self rescan]; return; } // the folder changed while it was reading
+    _scanned = NSDate.date;
+    if (all || ![projects isEqual:_pages.projects]) {
+        _pages.projects = projects;
+        [LEStore.shared noteScan:projects];
+        if (_open) {
+            NSUInteger i = [[projects valueForKey:@"folder"] indexOfObject:_open.folder];
+            _open = i == NSNotFound ? nil : projects[i];
+            if (!_open) _tabs.selectedSegment = _cameFrom;
+        }
+        if (all) [self recolour]; else [self reload];
+    } else [self showCounts];
+    if (_snapshotDir) { [self runSnapshots]; return; }
+    if (_touched.count) { NSSet *more = _touched.copy; [_touched removeAllObjects]; [self read:more]; }
 }
 
 #pragma mark Snapshots for checking the layout

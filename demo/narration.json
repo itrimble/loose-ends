@@ -6,7 +6,7 @@
   {"part": "goal", "say": "Your terminal opens in the right folder, with the goal already set.", "show": "Your terminal opens in the right folder, with the /goal already set."},
   {"part": "working", "say": "Claude Code finds the bug, fixes it, and adds a test.", "show": "Claude Code finds the bug, fixes it and adds a test."},
   {"part": "achieved", "say": "Goal achieved. And the decision that's yours, it leaves to you.", "show": "Goal achieved. The decision that’s yours, it leaves to you."},
-  {"part": "checked", "say": "Check again, and it's off your list.", "show": "Check again, and it’s off your list."},
+  {"part": "checked", "say": "The finished one leaves your list, all by itself.", "show": "The finished one leaves your list, all by itself."},
   {"part": "beside", "say": "The panel sits beside whatever you're working in. It can join onto that window, and take on its colour.", "show": "It can join onto the window beside it, and take on its colour."},
   {"part": "end", "say": "Loose Ends. It remembers what you started.", "show": ""}
 ]

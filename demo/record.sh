@@ -1,6 +1,7 @@
 #!/bin/bash
 # Records the app with invented projects beside an invented window, and a real Claude Code session in one of those projects.
 #   demo/record.sh FOLDER [X,Y]      X,Y is the bottom left of the scene, in screen points. The scene is 1600 by 900.
+# LE_MODEL names a downloaded Qwen file. Without it, the film uses Apple's model.
 # Writes raw.mov and beats.txt to FOLDER. The session uses your Claude account, and runs without your own settings, hooks or instructions.
 # The first time, open claude in FOLDER/demo/projects/tidepool, choose to trust the folder, and leave again.
 # The terminal you run this in needs Screen Recording permission. Only the two demo programs and the one new terminal window are recorded.
@@ -38,6 +39,7 @@ trap finish EXIT
 cd "$here"
 
 rm -rf "$out/demo"; python3 demo/make-demo.py "$out/demo" > /dev/null
+[ -z "${LE_MODEL:-}" ] || { mkdir -p "$state/models"; ln "$LE_MODEL" "$state/models/" 2>/dev/null || cp "$LE_MODEL" "$state/models/"; }
 [ "${LE_PREPARE:-}" ] && { echo "Made $out/demo. Trust it now."; exit; }
 app="$work/Loose Ends Film.app"
 cp -R "build/Loose Ends.app" "$app"

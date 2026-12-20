@@ -1,10 +1,11 @@
 #import "Settings.h"
+#import "Qwen.h"
 #import <ServiceManagement/ServiceManagement.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 NSNotificationName const LESettingsChanged = @"LESettingsChanged";
 NSString *const LEKeyRoot = @"projectsFolder", *const LEKeyDisplay = @"displayName", *const LEKeyFloat = @"keepInFront", *const LEKeyCorners = @"corners",
-    *const LEKeyColours = @"matchColours", *const LEKeyAgent = @"agent", *const LEKeyCommand = @"agentCommand", *const LEKeyNames = @"names", *const LEKeySites = @"mentionSites";
+    *const LEKeyColours = @"matchColours", *const LEKeyAgent = @"agent", *const LEKeyCommand = @"agentCommand", *const LEKeyNames = @"names", *const LEKeySites = @"mentionSites", *const LEKeyQwen = @"qwen";
 
 static NSUserDefaults *Defaults(void) { return NSUserDefaults.standardUserDefaults; }
 static void Set(NSString *key, id value) {
@@ -13,10 +14,13 @@ static void Set(NSString *key, id value) {
 }
 
 @interface LESettings () <NSWindowDelegate, NSTextFieldDelegate> @end
-@implementation LESettings { NSWindow *_window; NSTextField *_path, *_colourNote; NSTextField *_command; }
+@implementation LESettings { NSWindow *_window; NSTextField *_path, *_colourNote; NSTextField *_command; NSTextField *_qwenNote; NSButton *_qwenButton; NSProgressIndicator *_qwenBar; LEDownloadState _qwenWas; }
 
 + (LESettings *)shared { static LESettings *s; static dispatch_once_t once; dispatch_once(&once, ^{ s = [self new]; }); return s; }
-+ (void)start { [Defaults() registerDefaults:@{LEKeyFloat: @YES, LEKeyCorners: @"match", LEKeyAgent: @"claude", LEKeySites: @YES}]; }
++ (void)start { [Defaults() registerDefaults:@{LEKeyFloat: @YES, LEKeyCorners: @"match", LEKeyAgent: @"claude", LEKeySites: @YES}];
+    self.shared->_qwenWas = LEQwen.shared.download.state;
+    LEQwen.shared.download.changed = ^{ [self.shared qwenChanged]; };
+}
 
 + (NSString *)root {
     NSString *path = NSProcessInfo.processInfo.environment[@"LE_PROJECTS"] ?: [Defaults() stringForKey:LEKeyRoot];
@@ -117,6 +121,10 @@ static NSStackView *Stack(NSArray *views) {
     if (chosen.length && !LESettings.screen) [displays addObject:@[chosen, [chosen stringByAppendingString:@" (not connected)"]]];
     _command = [self field:[Defaults() stringForKey:LEKeyCommand] key:LEKeyCommand label:@"Command that starts a session" hint:@"my-agent --some-option"];
     _colourNote = Note(@"");
+    _qwenNote = Note(@"");
+    _qwenButton = [NSButton buttonWithTitle:@"" target:self action:@selector(qwen)];
+    _qwenBar = [NSProgressIndicator new]; _qwenBar.accessibilityLabel = @"Qwen download"; _qwenBar.indeterminate = NO; _qwenBar.maxValue = 1;
+    [_qwenBar.widthAnchor constraintEqualToConstant:320].active = YES;
     NSButton *login = [NSButton checkboxWithTitle:@"Open at login" target:self action:@selector(login:)];
     login.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
 
@@ -132,6 +140,7 @@ static NSStackView *Stack(NSArray *views) {
         @[Label(@"Start sessions with"), Stack(@[[self popUp:@[@[@"claude", @"Claude Code"], @[@"codex", @"Codex"], @[@"custom", @"Another command"]] key:LEKeyAgent label:@"Start sessions with"], _command])],
         @[Label(@"Your name in notes"), Stack(@[[self field:[LESettings.names componentsJoinedByString:@", "] key:LEKeyNames label:@"Your name in notes" hint:@"Sam"],
             Note(@"“Sam to pick a price” is then shown as waiting on you. Separate several names with commas.")])],
+        @[Label(@"Plain wording"), Stack(@[_qwenNote, _qwenBar, _qwenButton])],
         @[Label(@"Reminders"), [self check:@"Point out apps that have no website" key:LEKeySites]]]];
     grid.rowSpacing = 16; grid.columnSpacing = 12;
     for (NSInteger i = 0; i < grid.numberOfRows; i++) [grid rowAtIndex:i].rowAlignment = NSGridRowAlignmentFirstBaseline;
@@ -159,7 +168,33 @@ static NSStackView *Stack(NSArray *views) {
     _colourNote.stringValue = !LESettings.matchesColours ? @"Text always keeps a readable contrast."
         : CGPreflightScreenCaptureAccess() ? @"Loose Ends looks at the edge of the window beside it, keeps the colour, and throws the picture away."
         : @"This needs Screen Recording, because that is how macOS lets one app see another's colours. Turn on Loose Ends in System Settings > Privacy & Security, then reopen it. Until then it follows light or dark mode.";
+    [self refreshQwen];
+}
+- (void)refreshQwen {
+    LEDownload *d = LEQwen.shared.download;
+    NSString *size = @"2.7 GB";
+    _qwenNote.stringValue = d.problem ? [d.problem stringByAppendingString:@" You can try again."]
+        : d.state == LEDownloadReady ? [NSString stringWithFormat:@"Qwen is on. It turns long notes into one plain sentence, and tells you when one looks finished. It runs on this Mac and your notes stay here. It takes %@ of disk space.", size]
+        : d.state == LEDownloadRunning ? [NSString stringWithFormat:@"Downloading Qwen: %.0f%% of %@.", floor(d.progress * 100), size]
+        : d.state == LEDownloadChecking ? @"Checking that Qwen arrived in one piece…"
+        : [NSString stringWithFormat:@"Qwen is a small AI that turns long notes into one plain sentence, and tells you when one looks finished. It runs on this Mac, so your notes stay here. It’s a %@ download from huggingface.co, and wants a Mac with 16 GB of memory.", size];
+    _qwenButton.title = d.state == LEDownloadReady ? @"Remove Qwen" : d.state == LEDownloadRunning ? @"Stop" : d.problem ? @"Try Again" : @"Download Qwen";
+    _qwenButton.hidden = d.state == LEDownloadChecking;
+    _qwenBar.hidden = d.state != LEDownloadRunning && d.state != LEDownloadChecking;
+    _qwenBar.doubleValue = d.state == LEDownloadChecking ? 1 : d.progress;
     [_window setContentSize:_window.contentView.fittingSize]; // the notes change height
+}
+- (void)qwen {
+    LEDownload *d = LEQwen.shared.download;
+    if (d.state == LEDownloadReady) { [LEQwen.shared putAway]; [d remove]; }
+    else if (d.state == LEDownloadRunning) [d stop];
+    else [d start];
+}
+- (void)qwenChanged {
+    LEDownloadState now = LEQwen.shared.download.state;
+    if ((now == LEDownloadReady) != (_qwenWas == LEDownloadReady)) [NSNotificationCenter.defaultCenter postNotificationName:LESettingsChanged object:LEKeyQwen];
+    _qwenWas = now;
+    if (_window.visible) [self refreshQwen];
 }
 - (void)choose { [LESettings chooseRoot:^{ self->_path.stringValue = LESettings.root.stringByAbbreviatingWithTildeInPath; }]; }
 - (void)picked:(NSPopUpButton *)menu {

@@ -30,19 +30,20 @@ night = '%02X%02X%02X' % pixels('8:8:8:8', 1, '-t', '1')[0]
 dark, light = changes(beat['dark']), changes(beat['light'])
 goal, done = beat['terminal'] + GOAL, beat['session-done'] - DONE
 fast = round((done - goal - READ) / 6.2, 1)
+GONE = (beat['gone'] - 2, beat['gone'] + 2.8, 1) # the list gets shorter by itself, about when the session ends. The film shows the two one after the other
 keep = [(1, beat['birds-eye'] - 1.4, 1), (beat['birds-eye'] - 0.9, beat['project'] - 1.8, 1), (beat['project'] - 0.9, beat['started'] + 1.4, 1),
-        (goal, goal + READ, 1), (goal + READ, done, fast), (done, done + 5, 1), (beat['checked'] - 3.6, beat['checked'] + 1.2, 1),
+        (goal, goal + READ, 1), (goal + READ, done, fast), (done, done + 5, 1), GONE,
         (beat['beside'] + 0.2, beat['dark'] + 0.4, 1), (dark - 0.2, dark + 2.2, 1), (beat['light'] - 0.3, beat['light'] + 0.4, 1), (light - 0.2, beat['end'] - 0.1, 1)]
 def when(t): # a time in the recording, as a time in the film
     at = 0
     for a, b, speed in keep:
-        if t <= b: return at + max(0, t - a) / speed
+        if t <= b and (a, b, speed) != GONE: return at + max(0, t - a) / speed
         at += (b - a) / speed
     return at
 length = when(1e9)
 
 starts = {'today': 0, 'birds-eye': when(beat['birds-eye'] - .2), 'project': when(beat['project'] - .2), 'started': when(beat['started'] - .8), 'goal': when(goal), 'working': when(goal + READ + .01),
-          'achieved': when(done + .01), 'checked': when(beat['checked'] - 3.5), 'beside': when(beat['beside'] + .2), 'end': length - .2}
+          'achieved': when(done + .01), 'checked': sum((b - a) / speed for a, b, speed in keep[:keep.index(GONE)]) + .1, 'beside': when(beat['beside'] + .2), 'end': length - .2}
 script = json.loads((pathlib.Path(__file__).parent / 'narration.json').read_text())
 captions = [(starts[line['part']], line['show']) for line in script if line['show']]
 
