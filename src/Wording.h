@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 #import "Project.h"
 NS_ASSUME_NONNULL_BEGIN
-/// Asks Apple's on-device model for a plainer way to say one note, one at a time, and keeps the answer only if it passes the checks.
+/// Asks an AI on this Mac for a plainer way to say one note: Qwen if you added it, else Apple's. One at a time, and an answer is kept only if it passes the checks.
 @interface LEWording : NSObject
 @property (copy) NSString *reader;
 - (void)wordingFor:(LEProject *)project item:(LEItem *)item into:(NSTextField *)label source:(NSTextField *)source;

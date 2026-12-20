@@ -2,7 +2,7 @@
 #import "Shape.h"
 NS_ASSUME_NONNULL_BEGIN
 extern NSNotificationName const LESettingsChanged; // object is the key that changed
-extern NSString *const LEKeyRoot, *const LEKeyDisplay, *const LEKeyFloat, *const LEKeyCorners, *const LEKeyColours, *const LEKeyAgent, *const LEKeyCommand, *const LEKeyNames, *const LEKeySites;
+extern NSString *const LEKeyRoot, *const LEKeyDisplay, *const LEKeyFloat, *const LEKeyCorners, *const LEKeyColours, *const LEKeyAgent, *const LEKeyCommand, *const LEKeyNames, *const LEKeySites, *const LEKeyQwen;
 
 @interface LESettings : NSObject
 + (void)start;

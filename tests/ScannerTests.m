@@ -52,6 +52,28 @@ int main(void) { @autoreleasepool {
     Check(found[@"peek"] && !found[@"peek"].siteHost, @"a link to somewhere else is not followed");
     Check(!found[@"Thing.app"], @"an app is not a project");
     Check([[LEScanner alloc] initWithRoot:root map:(id)@[@"wrong"]].scan.count == found.count && [[LEScanner alloc] initWithRoot:root map:@{@"names": @{@"tidy": @7}, @"logos": @"x"}].scan.count == found.count, @"a badly written projects file does no harm");
+    // Later reads look only at what changed.
+    LEScanner *scanner = [[LEScanner alloc] initWithRoot:root map:@{}];
+    LEProject *(^named)(NSArray *, NSString *) = ^LEProject *(NSArray<LEProject *> *all, NSString *folder) { for (LEProject *p in all) if ([p.folder isEqual:folder]) return p; return nil; };
+    NSArray *first = [scanner scan], *second = [scanner scanOnly:[NSSet setWithArray:[first valueForKey:@"folder"]]];
+    BOOL same = first.count == second.count;
+    for (NSUInteger i = 0; same && i < first.count; i++) same = first[i] == second[i];
+    Check(same, @"reading again with nothing changed gives the very same projects");
+    [@"## Next\n- in both\n" writeToFile:[root stringByAppendingPathComponent:@"lists/HANDOVER.md"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [@"c" writeToFile:[root stringByAppendingPathComponent:@"edited/new"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSArray *third = [scanner scanOnly:[NSSet setWithObject:@"lists"]];
+    Check([[named(third, @"lists").items valueForKey:@"text"] isEqual:@[@"in both", @"from the to-do file"]], @"a finished note goes away");
+    Check(named(third, @"edited") == named(first, @"edited") && named([scanner scanOnly:[NSSet setWithObject:@"edited"]], @"edited").dirtyCount == 2, @"only the folders asked for are read");
+    [NSFileManager.defaultManager removeItemAtPath:[root stringByAppendingPathComponent:@"pipes"] error:nil];
+    Check(!named([scanner scanOnly:[NSSet setWithObject:@"pipes"]], @"pipes"), @"a deleted project goes away");
+    for (NSString *clone in @[@"tidy", @"edited"]) {
+        NSString *config = [NSString stringWithFormat:@"%@/%@/.git/config", root, clone];
+        [[[NSString stringWithContentsOfFile:config encoding:NSUTF8StringEncoding error:nil] stringByAppendingString:@"[remote \"origin\"]\n\turl = https://example.invalid/one.git\n"] writeToFile:config atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    NSArray *merged = [scanner scanOnly:[NSSet setWithArray:@[@"tidy", @"edited"]]], *again = [scanner scanOnly:[NSSet setWithObject:@"tidy"]];
+    Check(named(merged, @"edited").copies == 1 && !named(merged, @"tidy") && named(again, @"edited") == named(merged, @"edited"), @"two clones are one project, and stay so when one is read again");
+    [NSFileManager.defaultManager removeItemAtPath:[root stringByAppendingPathComponent:@"tidy"] error:nil];
+    Check(named([scanner scanOnly:[NSSet setWithObject:@"tidy"]], @"edited").copies == 0, @"and one again when the other is deleted");
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
     printf("%d failed\n", failures);
     return failures ? 1 : 0;

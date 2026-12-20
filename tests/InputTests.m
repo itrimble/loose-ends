@@ -21,6 +21,13 @@ static BOOL Saved(NSString *text) {
     NSString *file = [NSProcessInfo.processInfo.environment[@"LE_STATE_DIR"] stringByAppendingPathComponent:@"state.json"];
     return [[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] containsString:text];
 }
+static NSPoint Place(void) { return ((NSScrollView *)Kind(@"NSScrollView")).contentView.bounds.origin; }
+static void Rewrite(NSString *from, NSString *to) { // what a coding session does when it ties something off
+    NSString *file = [NSProcessInfo.processInfo.environment[@"LE_PROJECTS"] stringByAppendingPathComponent:@"tidepool/Handoff.md"];
+    NSString *text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
+    [[text stringByReplacingOccurrencesOfString:from withString:to] writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+static NSPoint place;
 static int failures = 0, between = 0;
 static BOOL sawReading = NO, barWhileReading = NO;
 static NSRect full, goal;
@@ -70,6 +77,11 @@ __attribute__((constructor)) static void Start(void) {
         @[@"Command-A selects it all", ^{ [((NSTextField *)Field()).currentEditor setSelectedRange:NSMakeRange(0, 0)]; Key(@"a", 0, NSEventModifierFlagCommand); }, ^BOOL{ return ((NSTextField *)Field()).currentEditor.selectedRange.length == typed.length; }],
         @[@"Return saves the reminder", ^{ Key(@"\r", 36, 0); }, ^BOOL{ return Saved(typed); }],
         @[@"the saved reminder shows on the page", ^{}, ^BOOL{ return Shows(typed); }],
+        @[@"tick one loose end, and type half a reminder", ^{ Click(Labelled(@"Pick for a session", 0), .5, .5); Click(Field(), .3, .5); Key(@"h", 0, 0); }, ^BOOL{ place = Place(); return Shows(@"1 loose end") && [((NSTextField *)Field()).stringValue containsString:@"h"]; }],
+        @[@"a note is finished on disk: it goes by itself, with nothing pressed", ^{ Rewrite(@"3. Record the opening sound again without the fridge in the background.\n", @""); }, ^BOOL{ return !Shows(@"opening sound") && Shows(@"smallest iPad"); }],
+        @[@"the tick, the half-typed reminder and the place on the page stay", ^{}, ^BOOL{ return Labelled(@"Pick for a session", 1) && Shows(@"1 loose end") && [((NSTextField *)Field()).currentEditor.string isEqual:@"h"] && NSEqualPoints(Place(), place); }],
+        @[@"it is counted as tied off", ^{}, ^BOOL{ return Shows(@"1 tied off this week"); }],
+        @[@"a new note shows up by itself", ^{ Rewrite(@"4. Try the new map", @"4. Draw a starfish.\n5. Try the new map"); }, ^BOOL{ return Shows(@"Draw a starfish"); }],
         @[@"the space gets shorter: the panel slides, and does not jump", ^{
             NSRect now = Panel().frame; full = now; between = 0;
             now.origin.y += 200; now.size.height -= 200; goal = now;

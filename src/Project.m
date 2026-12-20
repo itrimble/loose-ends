@@ -35,7 +35,13 @@ NSString *LEStateName(LEState state) {
     if ((self = [super init])) { _items = @[]; _folder = @""; _path = @""; }
     return self;
 }
-- (NSString *)name { 
+- (id)copyWithZone:(NSZone *)zone {
+    LEProject *p = [LEProject new];
+    for (NSString *key in @[@"folder", @"path", @"displayName", @"tier", @"branch", @"lastCommit", @"notesPath", @"siteHost", @"siteNote", @"logoPath", @"symbol",
+                            @"lastActivity", @"notesDate", @"dirtyCount", @"unpushedCount", @"copies", @"isApp", @"items"]) [p setValue:[self valueForKey:key] forKey:key];
+    return p;
+}
+- (NSString *)name {
     if (self.displayName.length) return self.displayName;
     return [[self.folder stringByReplacingOccurrencesOfString:@"-" withString:@" "] stringByReplacingOccurrencesOfString:@"_" withString:@" "];
 }

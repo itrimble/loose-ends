@@ -13,7 +13,7 @@ typedef NS_ENUM(NSInteger, LEState) { LEStateMoving, LEStateCooling, LEStateSide
 @end
 
 /// What the scanner found in one folder. The app never writes to the folder.
-@interface LEProject : NSObject
+@interface LEProject : NSObject <NSCopying>
 @property (copy) NSString *folder, *path;
 @property (copy, nullable) NSString *displayName, *tier, *branch, *lastCommit, *notesPath, *siteHost, *siteNote, *logoPath, *symbol;
 @property (strong, nullable) NSDate *lastActivity, *notesDate;

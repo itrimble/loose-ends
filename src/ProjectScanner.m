@@ -3,7 +3,7 @@
 
 static NSString *Trim(NSString *s) { return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 
-@implementation LEScanner { NSString *_root; NSDictionary *_map; }
+@implementation LEScanner { NSString *_root; NSDictionary *_map; NSDictionary<NSString *, LEProject *> *_known; NSDictionary<NSString *, NSString *> *_remotes; NSMutableDictionary<NSString *, LEProject *> *_shown; }
 
 - (instancetype)initWithRoot:(NSString *)root map:(NSDictionary *)map {
     if (!(self = [super init])) return nil;
@@ -16,6 +16,7 @@ static NSString *Trim(NSString *s) { return [s stringByTrimmingCharactersInSet:N
         if ([given isKindOfClass:NSDictionary.class]) for (id folder in given) if ([given[folder] isKindOfClass:NSString.class] && [given[folder] length]) kept[folder] = given[folder];
     }
     _map = clean;
+    _shown = [NSMutableDictionary dictionary];
     return self;
 }
 
@@ -208,16 +209,29 @@ static BOOL IsNoise(NSString *file) {
     return nil;
 }
 
-- (NSArray<LEProject *> *)scan {
+/// Everything the pages show about a project, so a change that shows nowhere does not redraw anything.
+static NSString *Looks(LEProject *p) {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (id part in @[p.name, p.tier ?: @"", p.branch ?: @"", p.lastCommit ?: @"", p.notesPath ?: @"", p.notesDate ?: @"", p.siteHost ?: @"", p.siteNote ?: @"", p.logoPath ?: @"", p.symbol ?: @"",
+                      @(p.idleDays), @(p.dirtyCount), @(p.unpushedCount), @(p.copies), @(p.isApp)]) [parts addObject:[part description]];
+    for (LEItem *item in p.items) [parts addObject:[NSString stringWithFormat:@"%ld%@", item.kind, item.text]];
+    return [parts componentsJoinedByString:@"\x1f"];
+}
+
+- (NSArray<LEProject *> *)scan { _known = nil; _remotes = nil; return [self scanOnly:NSSet.set]; }
+- (NSArray<LEProject *> *)scanOnly:(NSSet<NSString *> *)folders {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableDictionary *listed = [NSMutableDictionary dictionary];
     NSMutableSet *skip = [NSMutableSet set];
     [self readIndexInto:listed skip:skip];
     NSMutableArray<LEProject *> *projects = [NSMutableArray array];
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *repositoriesOf = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSString *, NSMutableArray *> *byRemote = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *remotes = [NSMutableDictionary dictionary];
+    NSMutableArray<LEProject *> *kept = [NSMutableArray array];
     for (NSString *folder in [[fm contentsOfDirectoryAtPath:_root error:nil] sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
         if ([folder hasPrefix:@"."] || [skip containsObject:folder]) continue;
+        LEProject *known = [folders containsObject:folder] ? nil : _known[folder];
+        if (known) { [projects addObject:known]; [kept addObject:known]; remotes[folder] = _remotes[folder]; continue; }
         NSString *path = [_root stringByAppendingPathComponent:folder];
         // "thing-site" is the website of "thing", not a project of its own.
         if ([folder hasSuffix:@"-site"] && [fm fileExistsAtPath:[path substringToIndex:path.length - 5]]) continue;
@@ -255,25 +269,42 @@ static BOOL IsNoise(NSString *file) {
         repositoriesOf[folder] = repositories;
         if (!hasGit) p.lastActivity = p.notesDate;
         [projects addObject:p];
-        NSString *remote = hasGit ? [self remoteOf:path] : nil;
-        if (remote) { if (!byRemote[remote]) byRemote[remote] = [NSMutableArray array]; [byRemote[remote] addObject:p]; }
+        remotes[folder] = hasGit ? [self remoteOf:path] : nil;
     }
     NSOperationQueue *queue = [NSOperationQueue new];
     queue.maxConcurrentOperationCount = 4;
-    for (LEProject *p in projects) [queue addOperationWithBlock:^{ 
+    for (LEProject *p in projects) if (![kept containsObject:p]) [queue addOperationWithBlock:^{ 
         [self readGit:p repositories:repositoriesOf[p.folder]];
         if (!p.logoPath && !p.symbol) p.logoPath = [self appIconIn:p.path];
     }];
     [queue waitUntilAllOperationsAreFinished];
-    // Several clones of one repository are one project: keep the listed one, else the most recently used.
+    return [self merge:projects remotes:remotes];
+}
+
+/// Several clones of one repository are one project: keep the listed one, else the most recently used.
+- (NSArray<LEProject *> *)merge:(NSMutableArray<LEProject *> *)projects remotes:(NSDictionary<NSString *, NSString *> *)remotes {
+    NSMutableDictionary<NSString *, LEProject *> *known = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSMutableArray *> *byRemote = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < projects.count; i++) {
+        LEProject *p = projects[i], *before = _known[p.folder];
+        if (before && before != p && [Looks(before) isEqual:Looks(p)]) projects[i] = p = before;
+        known[p.folder] = p;
+        NSString *remote = remotes[p.folder];
+        if (remote) { if (!byRemote[remote]) byRemote[remote] = [NSMutableArray array]; [byRemote[remote] addObject:p]; }
+    }
+    _known = known; _remotes = remotes;
     for (NSArray<LEProject *> *group in byRemote.allValues) {
         if (group.count < 2) continue;
         NSArray<LEProject *> *sorted = [group sortedArrayUsingComparator:^NSComparisonResult(LEProject *a, LEProject *b) {
             if (!!a.tier != !!b.tier) return a.tier ? NSOrderedAscending : NSOrderedDescending;
             return [b.lastActivity ?: NSDate.distantPast compare:a.lastActivity ?: NSDate.distantPast];
         }];
-        sorted[0].copies = group.count - 1;
-        for (NSUInteger i = 1; i < sorted.count; i++) { [self touch:sorted[0] date:sorted[i].lastActivity]; [projects removeObject:sorted[i]]; }
+        // The page may be showing this one, so what it stands for goes on a copy.
+        LEProject *one = [sorted[0] copy];
+        one.copies = group.count - 1;
+        for (NSUInteger i = 1; i < sorted.count; i++) { [self touch:one date:sorted[i].lastActivity]; [projects removeObject:sorted[i]]; }
+        LEProject *shown = _shown[one.folder];
+        projects[[projects indexOfObject:sorted[0]]] = _shown[one.folder] = shown && [Looks(shown) isEqual:Looks(one)] ? shown : one;
     }
     return projects;
 }

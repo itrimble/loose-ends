@@ -47,6 +47,30 @@ static Step Until(NSString *file, double limit) { return ^(Next next) {
         if (there) next(); else [[@"gave up waiting for " stringByAppendingString:file] writeToFile:In(@"done") atomically:YES encoding:NSUTF8StringEncoding error:nil];
     }];
 }; }
+static NSUInteger Count(NSView *v, BOOL (^test)(NSView *)) {
+    NSUInteger n = !v.hidden && test(v);
+    for (NSView *s in v.hidden ? @[] : v.subviews) n += Count(s, test);
+    return n;
+}
+static NSUInteger LooseEnds(void) { return Count(Panel().contentView, ^BOOL(NSView *v) { return [v isKindOfClass:NSButton.class] && [v.accessibilityLabel hasPrefix:@"Pick for a session"]; }); }
+/// Notes the moment the open project's list gets shorter. Nobody presses anything: the app sees that the session changed the notes.
+static BOOL gone;
+static void WatchTheList(void) {
+    NSUInteger before = LooseEnds();
+    [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {
+        NSUInteger now = LooseEnds();
+        if (!now || now >= before) return;
+        [t invalidate]; gone = YES; Beat(@"gone");
+    }];
+}
+static Step UntilGone(double limit) { return ^(Next next) {
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:limit];
+    [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+        if (!gone && end.timeIntervalSinceNow > 0) return;
+        [t invalidate];
+        if (gone) next(); else [@"the list never got shorter" writeToFile:In(@"done") atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }];
+}; }
 static Step Mark(NSString *name) { return Do(^{ Beat(name); }); }
 static void Run(NSArray<Step> *steps, NSUInteger i) { if (i < steps.count) steps[i](^{ Run(steps, i + 1); }); }
 
@@ -59,9 +83,7 @@ static void Play(void) {
         PressAt(.5, ^NSView *{ return Card(@"Tidepool,"); }), Mark(@"project"), Wait(2.2),
         PressAt(.5, tick), Wait(0.3), PressAt(.5, tick), Mark(@"ticked"), Wait(1.2),
         PressAt(.5, ^NSView *{ return Labelled(@"Start session on the ticked", 0); }), Mark(@"started"),
-        Until(@"terminal-up", 60), Mark(@"terminal"), Until(@"session-done", 420), Mark(@"session-done"), Wait(8),
-        Do(^{ [NSNotificationCenter.defaultCenter postNotificationName:@"LESettingsChanged" object:@"names"]; }), // the same as Check Projects Now
-        Wait(3), Mark(@"checked"), Wait(5), Do(^{ [@"" writeToFile:In(@"close-terminal") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }), Wait(4),
+        Until(@"terminal-up", 60), Mark(@"terminal"), Do(^{ WatchTheList(); }), Until(@"session-done", 420), Mark(@"session-done"), UntilGone(20), Wait(5), Do(^{ [@"" writeToFile:In(@"close-terminal") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }), Wait(4),
         PressAt(.5, ^NSView *{ return Button(@"‹ Back"); }), Wait(0.2), PressAt(.25, tabs), Mark(@"beside"), Wait(1.6),
         Do(^{ Set(@"corners", @"blend"); }), Mark(@"joined"), Wait(1.6),
         Do(^{ Set(@"matchColours", @"1"); }), Wait(1.6),
@@ -83,7 +105,7 @@ __attribute__((constructor)) static void Start(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         beats = [NSMutableString string];
         [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {
-            if (!pointer && Button(@"Not today")) { MakePointer(); [@"" writeToFile:In(@"ready") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
+            if (!pointer && Button(@"Not today") && !Shows(@"Finding a simpler way")) { MakePointer(); [@"" writeToFile:In(@"ready") atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
             if (!pointer || ![NSFileManager.defaultManager fileExistsAtPath:In(@"go")]) return;
             [t invalidate];
             began = NSDate.date;

@@ -67,7 +67,7 @@ static NSString *SessionNote(LEItem *item, LEProject *p) {
     NSButton *other = LEButton(likely ? @"Choose another…" : @"Choose a folder…", ^{ [me.navigator useFolder:nil]; });
     [ask addObject:likely ? LERow(@[LEMainButton(@"Use this folder", ^{ [me.navigator useFolder:likely]; }), other], 8) : other];
     NSMutableArray *facts = [NSMutableArray array];
-    for (NSString *fact in @[@"It reads your handover and to-do notes, and asks Git what isn’t committed or pushed.", @"It never changes anything in your projects.", @"It picks three things at most. The rest can wait.", @"Nothing leaves this Mac, unless you start a coding session."])
+    for (NSString *fact in @[@"It reads your handover and to-do notes, and asks Git what isn’t committed or pushed.", @"It never changes anything in your projects.", @"It picks three things at most. When you finish one, it notices.", @"Your notes stay on this Mac, unless you start a coding session."])
         [facts addObject:LELabel(fact, 14, NSFontWeightRegular, LEInk(), inner, 3)];
     return @[[[LECard alloc] initWithViews:ask width:w inset:16 spacing:10 filled:YES], Heading(@"What it does", w), [[LECard alloc] initWithViews:facts width:w inset:16 spacing:10 filled:YES]];
 }
